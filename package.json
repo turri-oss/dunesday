@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "typecheck:relay": "npm run types:relay && tsc -p worker",
     "types:relay": "wrangler types --config worker/wrangler.jsonc worker/worker-configuration.d.ts",
-    "deploy:relay": "wrangler deploy --config worker/wrangler.jsonc"
+    "deploy:relay": "wrangler deploy --config worker/wrangler.jsonc",
+    "deploy:pages": "scripts/deploy-pages.sh"
   },
   "dependencies": {
     "react": "^19.3.1",

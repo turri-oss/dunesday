@@ -66,17 +66,36 @@ list holds one skier, in a room it holds everyone.
 
 ## Deploying
 
-The game is published to GitHub Pages and the relay to Cloudflare, both by
-GitHub Actions on pushes to `main`:
+Both parts deploy from your own machine.
 
-| Workflow | Needs |
-| --- | --- |
-| `pages.yml` | Pages enabled with "GitHub Actions" as the source. Repository variable `RELAY_URL`, e.g. `wss://dunesday-relay.example.workers.dev` (leave it out for single player only). |
-| `relay.yml` | In the `production` environment, secrets `CLOUDFLARE_API_TOKEN` (permission "Workers Scripts: Edit") and `CLOUDFLARE_ACCOUNT_ID`. |
+**The game** goes to GitHub Pages at https://turri-oss.github.io/dunesday/:
+
+```sh
+npm run deploy:pages
+```
+
+This builds the game and force-pushes `dist/` to the `gh-pages` branch, which
+Pages serves (Settings > Pages > Source: branch `gh-pages`, folder `/`).
+
+**The relay** goes to Cloudflare. Log in once with an account that can deploy
+Workers, then deploy:
+
+```sh
+npx wrangler login
+npm run deploy:relay
+```
+
+Or skip the login with an API token: `CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… npm run deploy:relay`.
+Wrangler prints the relay's address. To switch multiplayer on in the published
+game, put that address in `.env.production` and deploy the game again:
+
+```sh
+VITE_RELAY_URL=wss://dunesday-relay.<subdomain>.workers.dev
+```
 
 The relay accepts connections only from the pages listed in `ALLOWED_ORIGINS`
 in `worker/wrangler.jsonc`. If you fork the project, change that to your own
-Pages address and set your own `RELAY_URL`.
+Pages address and set your own `VITE_RELAY_URL`.
 
 The relay limits rooms to 16 players and drops players who send oversized
 messages or more than 40 messages a second.
