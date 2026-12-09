@@ -1,0 +1,44 @@
+# Deploys the multiplayer relay to Cloudflare when it changes on main.
+# Needs, in the `production` environment (Settings > Environments):
+#   secret CLOUDFLARE_API_TOKEN  - a token with "Workers Scripts: Edit" on the account
+#   secret CLOUDFLARE_ACCOUNT_ID
+# Runs only on pushes to main, never on pull requests, so forks cannot reach the secrets.
+name: Deploy relay
+on:
+  push:
+    branches: [main]
+    paths:
+      - worker/**
+      - src/engine/net/protocol.ts
+      - src/engine/profile.ts
+      - .github/workflows/relay.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: relay
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check for Cloudflare credentials
+        id: creds
+        run: echo "ready=${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}" >> "$GITHUB_OUTPUT"
+      - if: steps.creds.outputs.ready != 'true'
+        run: echo "::notice::Cloudflare secrets are not set yet; skipping the relay deploy."
+      - if: steps.creds.outputs.ready == 'true'
+        run: npm ci
+      - if: steps.creds.outputs.ready == 'true'
+        run: npm run typecheck:relay
+      - if: steps.creds.outputs.ready == 'true'
+        run: npm run deploy:relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

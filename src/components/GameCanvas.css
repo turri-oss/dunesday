@@ -1,0 +1,8 @@
+.game-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background: #e8c27a;
+  touch-action: none;
+}
