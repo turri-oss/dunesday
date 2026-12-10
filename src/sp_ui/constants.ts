@@ -1,11 +1,13 @@
-export { H, SLOPE_W } from '../engine';
+export { H, SLOPE_W } from '../sp_engine';
 
 export const BEST_SCORE_KEY = 'dunesdayBest';
 
 export const COLORS = {
   sand: '#e8c27a',
   duneShade: '#d9ad5c',
-  trail: '#cfa25a',
+  trail: '#b8873d',
+  trailEdge: '#f2d28b',
+  snow: '#fffafa',
   cloak: '#2f6b2a',
   gold: '#ffd23f',
   glow: '#7cfc00',

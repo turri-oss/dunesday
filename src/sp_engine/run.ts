@@ -9,13 +9,16 @@ interface Box {
   h: number;
 }
 
-/** A new run at the top of the slope with the given seed. */
-export function createRun(seed: number): Run {
+/** Base downhill speed at the top of the slope. */
+export const BASE_SPEED = 2.6;
+
+/** A new run at the top of the slope with the given seed and starting lane. */
+export function createRun(seed: number, startX = SLOPE_W / 2 - 5): Run {
   return {
     seed,
     tick: 0,
-    player: { x: SLOPE_W / 2 - 5, y: PLAYER_SCREEN_Y, vx: 0, z: 0, vz: 0, dir: 'down', inv: 0 },
-    speed: 1.2,
+    player: { x: startX, y: PLAYER_SCREEN_Y, vx: 0, z: 0, vz: 0, dir: 'down', inv: 0 },
+    speed: BASE_SPEED,
     crashT: 0,
     lives: START_LIVES,
     score: 0,
@@ -44,8 +47,8 @@ function steer(run: Run, input: Controls) {
   p.vx *= 0.88;
   p.x = Math.max(4, Math.min(SLOPE_W - 15, p.x + p.vx));
   p.dir = p.vx < -0.5 ? 'left' : p.vx > 0.5 ? 'right' : 'down';
-  const target = 1.4 + distance(run) / 4000 + (input.down ? 1.2 : 0) - (input.up ? 0.8 : 0);
-  run.speed += (Math.max(0.4, target) - run.speed) * 0.03;
+  const target = BASE_SPEED + distance(run) / 4000;
+  run.speed += (target - run.speed) * 0.03;
   if (p.inv > 0) p.inv--;
 }
 
@@ -71,7 +74,7 @@ function recoverFromCrash(run: Run, events: GameEvent[]): boolean {
     return false;
   }
   run.player.inv = 90;
-  run.speed = 1.2;
+  run.speed = BASE_SPEED;
   return true;
 }
 
@@ -87,7 +90,7 @@ function updateJump(run: Run, events: GameEvent[]) {
   }
 }
 
-/** Brings the objects the skier has come within sight of into the run. */
+/** Brings the objects within sight into the run. */
 function spawnObjects(run: Run) {
   const dist = distance(run);
   while (run.nextDist < dist) {

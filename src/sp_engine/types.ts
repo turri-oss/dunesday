@@ -5,8 +5,6 @@ export type ObstacleType = 'cactus' | 'rock' | 'skull' | 'tumble' | 'coin' | 'ra
 export interface Controls {
   left: boolean;
   right: boolean;
-  up: boolean;
-  down: boolean;
   /** Jumps when pressed while on the sand; holding it does not jump again. */
   jump: boolean;
 }

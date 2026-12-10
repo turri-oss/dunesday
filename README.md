@@ -4,20 +4,22 @@ A pixel-art downhill game: ski down an endless desert dune, dodge cacti, rocks,
 skulls and tumbleweeds, grab coins and flags, and launch off ramps. Pick the
 colour of your Santa hat on the title screen.
 
-Everyone who opens the game with the same `?room=` in the address skis the same
-slope and sees each other, e.g. `https://turri-oss.github.io/dunesday/?room=office-party&name=ANA`.
+Tap **`+ CREATE ROOM`** on the title screen to open a multiplayer lobby and copy
+the shareable `?room=` link for friends. Any number of players can join; the
+home screen shows the live player count, and when the room creator starts the
+run, everyone in the room launches down the exact same dune side-by-side at the
+same time.
 
 ## Controls
 
 | Key | Action |
 | --- | --- |
-| Arrows / A-D | Steer; on the title screen, pick the hat colour |
-| Down / S | Go faster |
-| Up / W | Brake |
+| Arrows / A-D | Steer; on the title screen, cycle preset hat colours |
+| R / click `RANDOM HAT` | On the title screen, generate a random Santa hat colour |
 | Space | Jump; start, retry |
 | Enter / tap | Start, retry |
 
-On a phone, tap the left or right half of the screen to steer.
+On a phone, tap `RANDOM HAT` (or the skier) on the title screen to roll a random Santa hat colour, tap the left or right half of the screen to steer, and double-tap to jump.
 
 ## Running it
 
@@ -39,16 +41,15 @@ multiplayer. `npm run dev:web` starts the game alone.
 ## How it fits together
 
 ```
-src/engine/        The game engine. No DOM or React: runs in the browser, Node and Cloudflare.
-  game.ts          Game: the entry point. Runs, profiles, rooms and every skier to draw.
+src/sp_engine/     Singleplayer engine. Pure TS (no DOM, React, or networking).
+  game.ts          Game: base session — runs, profiles, clock and local skier.
   run.ts           The rules for one player's run, advanced one tick at a time.
   slope.ts         Generates the slope from a seed.
-  profile.ts       Player names and Santa hat colours.
+  profile.ts       Player names and Santa hat colours (presets + random generator).
   clock.ts         Turns real time into fixed 60-per-second ticks.
-  net/             Rooms: the protocol, the WebSocket connection, other players' skiers.
-src/config.ts      Hands the engine its settings: room, name, hat, relay address.
-src/game/          The interface: drawing, sprites, effects, title and game-over screens.
-src/components/    The React canvas that connects the interface to the engine.
+src/sp_ui/         Singleplayer 2D Canvas UI: drawing, sprites, ski tracks, snow, controls and GameCanvas.
+src/mp_engine/     Multiplayer engine: RoomGame (extends Game), wire protocol, WebSocket transport, remote skiers.
+src/mp_ui/         Multiplayer room UI: room URLs, link sharing, player-count/host prompts and RoomBar.
 worker/            The relay: a Cloudflare Worker with one Durable Object per room.
 ```
 
@@ -97,5 +98,5 @@ The relay accepts connections only from the pages listed in `ALLOWED_ORIGINS`
 in `worker/wrangler.jsonc`. If you fork the project, change that to your own
 Pages address and set your own `VITE_RELAY_URL`.
 
-The relay limits rooms to 16 players and drops players who send oversized
-messages or more than 40 messages a second.
+The relay drops players who send oversized messages or more than 40 messages a
+second.

@@ -18,49 +18,58 @@ package.json                 # Scripts & dependencies for web app, Vitest, and W
 tsconfig.json                # TypeScript config for `src/` and `vite.config.ts`
 vite.config.ts               # Vite config (`base: './'`, `@vitejs/plugin-react`)
 src/
-  main.tsx, App.tsx, index.css   # React root mounting `GameCanvas`
-  config.ts                  # URL params (`?room=`, `?name=`), `localStorage` (`dunesdayHat`), relay URL
-  engine/                    # Pure TS game engine (no DOM or React; runs in browser, Node, Worker)
-    index.ts                 # Public engine barrel export
-    game.ts                  # `Game`: runs, profiles, fixed clock, room transport, `skiers()`
+  main.tsx, App.tsx, index.css, vite-env.d.ts  # React root (mounts optional `./mp_ui` if present, else `GameCanvas`)
+  sp_engine/                 # Pure TS singleplayer engine (no DOM, React, or networking)
+    index.ts                 # Public singleplayer engine barrel export
+    game.ts                  # Base `Game`: runs, profiles, fixed clock, `start()`, `advance()`, `tick()`, `skiers()`
     run.ts                   # Single-player tick simulation (steering, speed, jumps, crashes, score, lives)
     slope.ts                 # Deterministic chunked obstacle/coin/ramp/flag generation from a 32-bit seed
-    rng.ts                   # `mulberry32` PRNG, `mix`, `hashString` (FNV-1a room-code -> slope seed)
+    rng.ts                   # `mulberry32` PRNG, `mix`, `hashString`, `randomSeed`
     clock.ts                 # `FixedClock` converting elapsed ms into 60 Hz ticks
-    profile.ts               # `HATS` (7 colours), `HAT_COLORS`, `DEFAULT_HAT`, `sanitizeName`, `nextHat`
-    constants.ts, types.ts   # Engine dimensions (`SLOPE_W = 180`, `H = 240`), object hitboxes, types
-    net/
-      protocol.ts            # Shared client/relay protocol v3, room-code regex, limits, state sanitizers
-      transport.ts           # `Transport` interface & auto-reconnecting `WebSocketTransport`
-      remote.ts              # `RemoteSkiers` dead-reckoning prediction & smoothing between 15 Hz snapshots
-  game/                      # 2D Canvas presentation layer
+    profile.ts               # `HATS`, `DEFAULT_HAT` (`red`), `randomHatColor`, `randomSkierName`, `sanitizeName`, `nextHat`
+    constants.ts, types.ts   # Engine dimensions (`SLOPE_W = 400`, `H = 240`), object hitboxes, types
+  sp_ui/                     # Standalone singleplayer 2D Canvas UI (depends on `src/sp_engine/`)
+    index.ts                 # Public singleplayer UI barrel export
     sprites.ts               # ASCII pixel-art sprite definitions & cached `hatSprite(hex)` generator
-    screen.ts                # `Screen` phase (`'title' | 'play'`), `dunesdayBest` storage, `Effects`
+    screen.ts                # `Screen` phase (`'title' | 'play'`), `dunesdayBest` storage, `Effects`, optional `./sandworm` loader
     render.ts                # DPR-scaled pixel-art renderer, camera centering, HUD, title & game-over views
-    effects.ts, constants.ts # Ski trails, particle bursts, dune shading, desert colour palette
-  components/
-    GameCanvas.tsx, .css     # Full-viewport `<canvas>` (`touch-action: none`), animation & input wiring
-  hooks/
-    useControls.ts           # Window keyboard (`Arrows`/`WASD`, `Space`, `Enter`) & half-screen touch steering
-    useAnimationFrame.ts     # `requestAnimationFrame` loop hook
+    effects.ts, constants.ts # Dual carved ski tracks, snowfall, particle bursts, dune shading, desert colour palette
+    hooks/
+      useControls.ts         # Window keyboard (`Arrows`/`A-D`, `Space`, `Enter`, `R`), half-screen touch steering & double-tap jump
+      useAnimationFrame.ts   # `requestAnimationFrame` loop hook
+    components/
+      GameCanvas.tsx, .css   # Full-viewport `<canvas>` (`touch-action: none`), animation & input wiring
+    sandworm/                # Standalone, zero-dependency sandworm module (optionally loaded by `screen.ts`; safe to delete)
+      index.ts               # Public sandworm barrel export
+      sandworm.ts            # `Sandworms` simulation, seeded `slopeWorm`/`wormGap`, jaw hitboxes, `WORM_LINES`, `drawWorm`
+      sprites.ts             # Standalone `WORM_SIZE` & cached `getWormSprites()` pixel-art frames
+  mp_engine/                 # Pure TS multiplayer engine (no DOM/React; extends `src/sp_engine/Game`)
+    index.ts                 # Public multiplayer engine barrel export
+    roomGame.ts              # `RoomGame extends Game`: room transport, host/guest sync start, remote `skiers()`
+    protocol.ts              # Shared client/relay protocol v4, room-code regex, limits, state sanitizers
+    transport.ts             # `Transport` interface & auto-reconnecting `WebSocketTransport`
+    remote.ts                # `RemoteSkiers` dead-reckoning prediction & smoothing between 15 Hz snapshots
 worker/
   wrangler.jsonc             # Cloudflare Worker & `Room` Durable Object config (`ALLOWED_ORIGINS`)
-  tsconfig.json              # Worker TypeScript config (shares `protocol.ts` and `profile.ts` from `src/engine/`)
+  tsconfig.json              # Worker TypeScript config (shares `src/mp_engine/protocol.ts` and `src/sp_engine/profile.ts`)
   src/
     index.ts                 # Validates `/rooms/:code`, `Upgrade: websocket`, `Origin`, routes to Durable Object
-    room.ts                  # `Room` Durable Object (WebSocket Hibernation API, stateless broadcast, rate limits)
+    room.ts                  # `Room` Durable Object (WebSocket Hibernation API, host tracking, sync start, rate limits)
 scripts/
   deploy-pages.sh            # Builds `dist/` and pushes to `gh-pages`
 ```
 
 ## Key Domain & Protocol Facts
 
-- **Shared seeded slope**: In a room, `Game.start()` seeds the slope with `hashString(room)` so every player in the room encounters identical obstacles; in solo mode each run uses `randomSeed()`. Skiers pass through one another without player-to-player collision.
+- **Optional plug-in folders (`import.meta.glob`)**:
+  - `src/sp_ui/sandworm/` has zero imports outside its own folder; `src/sp_ui/screen.ts` loads `./sandworm/index.ts` via `import.meta.glob` when present and runs without sandworms if deleted.
+  - `src/App.tsx` loads `./mp_ui/index.ts` (`MultiplayerGame`) via `import.meta.glob` when a multiplayer UI folder is present, falling back to singleplayer `GameCanvas`.
+- **Shared seeded slope & host-started rooms**: In `RoomGame` / `worker`, the player who creates/first joins a room is the host (automatically promoted to the next earliest player if the host leaves). Only the host can start a round (`{ t: 'start' }`), causing the relay to broadcast `{ t: 'start', seed, order }` so every player in the room launches simultaneously side-by-side on the same seeded slope without mid-run pop-in. Skiers pass through one another without player-to-player collision.
 - **Room codes & URLs**: Valid room codes match `/^[a-z0-9-]{3,32}$/` (normalized to lowercase). Shareable room links have the canonical form `<origin><pathname>?room=<roomCode>` (excluding local query params like `?name=`).
-- **Santa hats & profiles**: `HATS` defines 7 ordered colours (`red`, `green`, `blue`, `gold`, `purple`, `pink`, `black`), persisted in `localStorage` under `dunesdayHat`. `Game.setProfile({ hat, name })` updates the local profile and immediately sends `{ t: 'profile', name, hat }` when connected.
-- **Wire protocol (`src/engine/net/protocol.ts`)**:
-  - `PROTOCOL_VERSION = 3`, WebSocket URL `<relayUrl>/rooms/<roomCode>`.
-  - Limits: `MAX_PLAYERS_PER_ROOM = 16` (closes with `4003`), outdated protocol closes with `4004`, `MAX_MESSAGE_BYTES = 512` (`1009`), `MAX_MESSAGES_PER_SECOND = 40` (`1008`).
+- **Santa hats & profiles**: `HATS` defines 7 ordered preset colours (`red`, `green`, `blue`, `gold`, `purple`, `pink`, `black`), defaulting to `red` (`DEFAULT_HAT`), and `randomHatColor()` generates vivid custom `#rrggbb` Santa hat colours (triggered via `R` or tapping/clicking `RANDOM HAT` on the title screen). `Game.setProfile({ hat, name })` updates the local profile and immediately sends `{ t: 'profile', name, hat }` when connected.
+- **Wire protocol (`src/mp_engine/protocol.ts`)**:
+  - `PROTOCOL_VERSION = 4`, WebSocket URL `<relayUrl>/rooms/<roomCode>`.
+  - Limits: outdated protocol closes with `4004`, `MAX_MESSAGE_BYTES = 512` (`1009`), `MAX_MESSAGES_PER_SECOND = 40` (`1008`). Rooms allow any number of players.
   - Local skier state is broadcast every 4 ticks (`15 Hz` at `60 Hz` tick rate).
 - **Canvas vs. HTML overlay input**: `useControls` listens to `keydown` on `window` (`Space` jumps/starts, `Enter` starts/retries, `ArrowLeft`/`ArrowRight`/`a`/`d` steer or cycle hats on the title screen) and `touchstart` on the canvas element. Any HTML overlay control added over the canvas must stop pointer/touch event propagation from reaching `<canvas>` and blur interactive buttons after click so `Space` and `Enter` do not re-activate focused buttons during gameplay.
 
@@ -84,3 +93,13 @@ npx tsc -b                # Type-check web client & tests
 npm run build             # Type-check and build production bundle into `dist/`
 npm run typecheck:relay   # Generate Wrangler types and type-check `worker/`
 ```
+
+## Capture Guidance (Fast Best-Effort Demo Mode)
+
+Whenever running `/capture` on Dunesday (whole codebase or a piece), treat it as a **live demo** and optimise for speed and clarity:
+
+- **Provide info upfront**: Right as you start (alongside your first `capture_progress` call), post a brief upfront overview in the chat summarizing what you are capturing, the module(s) and functional specs you plan to write, and key assumptions.
+- **Make a quick best-first-guess pass (never pause to ask)**: Do not call `ask_user` during capture. Infer a clean user-level draft directly from the codebase map, the repository map & domain facts in this `AGENTS.md`, and only the key entry-point files you actually need to inspect.
+- **Work directly without sub-agents**: Do not spawn `subagent` writers, helpers, or shell runners - this codebase is small enough to draft directly in a fraction of the time.
+- **Start background testing scripts immediately**: Write and `parse` the first `.plain` module right away so `implement-unit-testing-script` and `implement-conformance-testing-script` run in the background in parallel while you finish any remaining files and `report.md`.
+- **Skip slow verification sweeps**: Skip running scenarios against an isolated copy of the original codebase and skip exhaustive `capture_coverage` sweeps. Record in `report.md` that this was a quick best-effort demo pass and note any inferred details or deferred areas.

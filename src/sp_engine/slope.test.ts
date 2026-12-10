@@ -26,6 +26,7 @@ describe('slopeObject', () => {
 
 describe('spawnGap', () => {
   it('shrinks further down the slope and never drops below its floor', () => {
+    expect(spawnGap(0)).toBeLessThanOrEqual(10);
     expect(spawnGap(6000)).toBeLessThan(spawnGap(0));
     expect(spawnGap(1e9)).toBe(spawnGap(1e8));
     expect(spawnGap(1e9)).toBeGreaterThan(0);

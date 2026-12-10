@@ -1,9 +1,8 @@
-import type { ClientMessage, ServerMessage } from './protocol';
-import { CLOSE_OUTDATED, CLOSE_ROOM_FULL } from './protocol';
+import { CLOSE_OUTDATED, type ClientMessage, type ServerMessage } from './protocol';
 
-export type ConnectionStatus = 'connecting' | 'online' | 'full' | 'outdated';
+export type ConnectionStatus = 'connecting' | 'online' | 'outdated';
 
-/** How the engine talks to a room. The WebSocket relay is one; tests can use another. */
+/** How the multiplayer engine talks to a room. The WebSocket relay is one; tests can use another. */
 export interface Transport {
   readonly status: ConnectionStatus;
   send(msg: ClientMessage): void;
@@ -58,9 +57,8 @@ export class WebSocketTransport implements Transport {
     };
     ws.onclose = (e) => {
       this.handlers?.onDrop();
-      if (e.code === CLOSE_ROOM_FULL) this.status = 'full';
-      else if (e.code === CLOSE_OUTDATED) this.status = 'outdated';
-      if (this.closed || this.status === 'full' || this.status === 'outdated') return;
+      if (e.code === CLOSE_OUTDATED) this.status = 'outdated';
+      if (this.closed || this.status === 'outdated') return;
       this.status = 'connecting';
       const delay = Math.min(10_000, 500 * 2 ** this.retries++);
       this.retryTimer = setTimeout(() => this.connect(), delay);

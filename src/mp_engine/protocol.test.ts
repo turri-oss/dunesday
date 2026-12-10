@@ -58,11 +58,13 @@ describe('sanitizeState', () => {
 });
 
 describe('sanitizeProfile', () => {
-  it('keeps a valid profile', () => {
+  it('keeps a valid preset or custom hex hat profile', () => {
     expect(sanitizeProfile('ann', 'gold')).toEqual({ name: 'ANN', hat: 'gold' });
+    expect(sanitizeProfile('ann', '#FF5C8D')).toEqual({ name: 'ANN', hat: '#ff5c8d' });
   });
 
   it('falls back to defaults for bad input', () => {
     expect(sanitizeProfile(null, 'orange')).toEqual({ name: 'SKIER', hat: 'red' });
+    expect(sanitizeProfile(null, '#12345')).toEqual({ name: 'SKIER', hat: 'red' });
   });
 });

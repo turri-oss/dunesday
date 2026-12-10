@@ -1,21 +1,18 @@
 /**
- * Messages between the engine and the relay. The relay imports this file too.
+ * Messages between the multiplayer engine and the relay. The relay imports this file too.
  *
- * The relay only passes messages between the players in a room: each player's
- * engine runs its own skier and shares its state. The slope is the same for
- * everyone because it is generated from the room code.
+ * The relay coordinates room membership, host ownership and synchronized race
+ * starts, and passes skier states between the players in a room.
  */
-import { DEFAULT_HAT, isHatColor, sanitizeName, type HatColor, type Profile } from '../profile';
+import { sanitizeHat, sanitizeName, type HatColor, type Profile } from '../sp_engine/profile';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
-export const MAX_PLAYERS_PER_ROOM = 16;
 export const MAX_MESSAGE_BYTES = 512;
 /** Messages a player may send per second before the relay disconnects them. */
 export const MAX_MESSAGES_PER_SECOND = 40;
 
 /** Close codes the relay uses; 4000–4999 are free for applications. */
-export const CLOSE_ROOM_FULL = 4003;
 export const CLOSE_OUTDATED = 4004;
 export const CLOSE_POLICY = 1008;
 export const CLOSE_TOO_BIG = 1009;
@@ -28,7 +25,7 @@ export function isValidRoomCode(code: string): boolean {
 
 /** What one player shares about their skier. Positions are slope coordinates. */
 export interface SkierState {
-  /** Increases each time the player starts a new run. */
+  /** Identifies which run/round this state belongs to. */
   run: number;
   x: number;
   y: number;
@@ -50,12 +47,15 @@ export interface PeerInfo extends Profile {
 export type ClientMessage =
   | { t: 'hello'; v: number; name: string; hat: HatColor }
   | { t: 'profile'; name: string; hat: HatColor }
+  | { t: 'start' }
   | { t: 'state'; s: SkierState };
 
 export type ServerMessage =
-  | { t: 'welcome'; id: string; peers: PeerInfo[] }
+  | { t: 'welcome'; id: string; hostId: string; peers: PeerInfo[] }
   | { t: 'join'; id: string; name: string; hat: HatColor }
   | { t: 'profile'; id: string; name: string; hat: HatColor }
+  | { t: 'host'; hostId: string }
+  | { t: 'start'; seed: number; order: string[] }
   | { t: 'state'; id: string; s: SkierState }
   | { t: 'leave'; id: string };
 
@@ -96,5 +96,5 @@ export function sanitizeState(v: unknown): SkierState | null {
 
 /** Returns a clean profile from untrusted input, falling back to the defaults. */
 export function sanitizeProfile(name: unknown, hat: unknown): Profile {
-  return { name: sanitizeName(name), hat: isHatColor(hat) ? hat : DEFAULT_HAT };
+  return { name: sanitizeName(name), hat: sanitizeHat(hat) };
 }

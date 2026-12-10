@@ -16,16 +16,16 @@ export const OBJECT_SIZE: Record<ObstacleType, { w: number; h: number }> = {
 /** Slope width the obstacle spacing was tuned for; wider slopes get proportionally more. */
 const TUNED_WIDTH = 160;
 
-/** Distance between objects; they get denser further down the slope. */
+/** Distance between objects; moderately brisk from the start and tightening further down the slope. */
 export function spawnGap(dist: number): number {
-  return (Math.max(14, 34 - dist / 600) * TUNED_WIDTH) / SLOPE_W;
+  return (Math.max(11, 25 - dist / 600) * TUNED_WIDTH) / SLOPE_W;
 }
 
 function pickType(r: number): ObstacleType {
   if (r < 0.3) return 'cactus';
   if (r < 0.5) return 'rock';
-  if (r < 0.6) return 'skull';
-  if (r < 0.72) return 'tumble';
+  if (r < 0.61) return 'skull';
+  if (r < 0.74) return 'tumble';
   if (r < 0.9) return 'coin';
   if (r < 0.96) return 'ramp';
   return 'flag';
