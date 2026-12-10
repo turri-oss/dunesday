@@ -1,6 +1,5 @@
-import { OBJECT_SIZE, hatHex, type SkierView } from '../sp_engine';
+import { hatHex, type SkierView } from '../sp_engine';
 import { COLORS, H, SLOPE_W } from './constants';
-import type { Track } from './effects';
 import type { PromptLine, SceneItem, Screen, ScreenPrompts } from './screen';
 import { HAT_OFFSET_Y, getSprites, hatSprite } from './sprites';
 
@@ -132,64 +131,17 @@ function drawSkier(ctx: Ctx, s: SkierView, cam: number) {
   if (!s.self) text(ctx, s.name, x + 5, top - 5, '#fff', 6);
 }
 
-function plotTrack(t: Track, cam: number, plot: (px: number, py: number) => void) {
-  const x0 = Math.round(t.x0);
-  const y0 = Math.round(t.y0 - cam);
-  const x1 = Math.round(t.x1);
-  const y1 = Math.round(t.y1 - cam);
-  if ((y0 < -4 && y1 < -4) || (y0 > H + 4 && y1 > H + 4)) return;
-  const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-  for (let s = 1; s <= steps; s++) {
-    plot(Math.round(x0 + ((x1 - x0) * s) / steps), Math.round(y0 + ((y1 - y0) * s) / steps));
-  }
-}
-
-function drawTracks(ctx: Ctx, tracks: Track[], cam: number) {
-  // Draw displaced-sand highlights first so the carved grooves stay crisp on top.
-  ctx.fillStyle = COLORS.trailEdge;
-  for (const t of tracks) {
-    ctx.globalAlpha = Math.min(1, t.life / 30);
-    plotTrack(t, cam, (px, py) => {
-      ctx.fillRect(px + 3, py, 1, 1);
-      ctx.fillRect(px + 9, py, 1, 1);
-    });
-  }
-  ctx.fillStyle = COLORS.trail;
-  for (const t of tracks) {
-    ctx.globalAlpha = Math.min(1, t.life / 30);
-    plotTrack(t, cam, (px, py) => {
-      ctx.fillRect(px + 2, py, 1, 1);
-      ctx.fillRect(px + 8, py, 1, 1);
-    });
-  }
-  ctx.globalAlpha = 1;
-}
-
 function drawScene(ctx: Ctx, screen: Screen, view: View) {
   const { game, fx } = screen;
-  const run = game.run!;
   const cam = game.camera();
   ctx.save();
   ctx.translate(-view.x, 0);
 
-  // Ski tracks sit underneath everything.
-  drawTracks(ctx, fx.tracks, cam);
+  // Ground layers (such as carved ski tracks) sit underneath everything.
+  screen.drawGround(ctx, cam);
 
-  const sprites = getSprites();
   // Painter's order: things lower on the slope are drawn last.
-  const list: SceneItem[] = [
-    ...run.objects.map((o) => ({
-      y: o.y + OBJECT_SIZE[o.type].h,
-      draw: () => {
-        if (o.dead) return;
-        let y = Math.round(o.y - cam);
-        if (o.type === 'coin') y += Math.round(Math.sin(o.t / 6));
-        if (o.type === 'tumble') y -= Math.abs(Math.sin(o.t / 8) * 3);
-        ctx.drawImage(sprites[o.type], Math.round(o.x), Math.round(y));
-      },
-    })),
-    ...screen.sceneItems(ctx, cam),
-  ];
+  const list: SceneItem[] = [...screen.sceneItems(ctx, cam)];
   for (const s of game.skiers()) {
     if (screen.isSkierHidden(s)) continue;
     const sy = s.y - cam;
@@ -208,26 +160,6 @@ function drawScene(ctx: Ctx, screen: Screen, view: View) {
   ctx.restore();
 }
 
-function drawSnow(ctx: Ctx, screen: Screen, view: View) {
-  ctx.save();
-  ctx.translate(-view.x, 0);
-  const left = view.x - 4;
-  const right = view.x + view.w + 4;
-
-  ctx.fillStyle = 'rgba(90,65,35,0.22)';
-  for (const s of screen.fx.snow) {
-    if (s.x < left || s.x > right) continue;
-    ctx.fillRect(s.x | 0, (s.y | 0) + s.size, s.size, 1);
-  }
-
-  ctx.fillStyle = COLORS.snow;
-  for (const s of screen.fx.snow) {
-    if (s.x < left || s.x > right) continue;
-    ctx.fillRect(s.x | 0, s.y | 0, s.size, s.size);
-  }
-  ctx.restore();
-}
-
 function drawHud(ctx: Ctx, screen: Screen, view: View) {
   const W = view.w;
   const run = screen.game.run!;
@@ -235,8 +167,8 @@ function drawHud(ctx: Ctx, screen: Screen, view: View) {
   ctx.fillRect(0, 0, W, 14);
   text(ctx, 'SCORE ' + (run.score | 0), 3, 10, '#fff', 8, 'left');
   text(ctx, (screen.game.camera() / 10 | 0) + 'm', W - 3, 10, '#fff', 8, 'right');
-  const skull = getSprites().skull;
-  for (let i = 0; i < run.lives; i++) ctx.drawImage(skull, 3 + i * 8, 15);
+  const life = getSprites().life;
+  for (let i = 0; i < run.lives; i++) ctx.drawImage(life, 3 + i * 8, 15);
   if (screen.fx.msgT > 0) text(ctx, screen.fx.msg, W / 2, 120, COLORS.glow, 8);
 }
 
@@ -267,11 +199,11 @@ export function render(ctx: Ctx, screen: Screen, prompts?: ScreenPrompts) {
   drawBackground(ctx, screen, view);
   if (screen.phase === 'title' || !screen.game.run) {
     drawTitle(ctx, screen, view, prompts);
-    drawSnow(ctx, screen, view);
+    screen.drawOverlay(ctx, view.x, view.w);
     return;
   }
   drawScene(ctx, screen, view);
-  drawSnow(ctx, screen, view);
+  screen.drawOverlay(ctx, view.x, view.w);
   drawHud(ctx, screen, view);
   if (screen.game.run.over) drawGameOver(ctx, screen, view, prompts);
 }

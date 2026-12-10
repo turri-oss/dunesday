@@ -23,26 +23,32 @@ src/
     index.ts                 # Public singleplayer engine barrel export
     game.ts                  # Base `Game`: runs, profiles, fixed clock, `start()`, `advance()`, `tick()`, `skiers()`
     run.ts                   # Single-player tick simulation (steering, speed, jumps, crashes, score, lives)
-    slope.ts                 # Deterministic chunked obstacle/coin/ramp/flag generation from a 32-bit seed
     rng.ts                   # `mulberry32` PRNG, `mix`, `hashString`, `randomSeed`
     clock.ts                 # `FixedClock` converting elapsed ms into 60 Hz ticks
     profile.ts               # `HATS`, `DEFAULT_HAT` (`red`), `randomHatColor`, `randomSkierName`, `sanitizeName`, `nextHat`
-    constants.ts, types.ts   # Engine dimensions (`SLOPE_W = 400`, `H = 240`), object hitboxes, types
+    constants.ts, types.ts   # Engine dimensions (`SLOPE_W = 400`, `H = 240`), skier/run types
   sp_ui/                     # Standalone singleplayer 2D Canvas UI (depends on `src/sp_engine/`)
     index.ts                 # Public singleplayer UI barrel export
-    sprites.ts               # ASCII pixel-art sprite definitions & cached `hatSprite(hex)` generator
-    screen.ts                # `Screen` phase (`'title' | 'play'`), `dunesdayBest` storage, `Effects`, optional `./sandworm` loader
+    sprites.ts               # Skier, Santa hat (`hatSprite`), and HUD life pixel-art sprites
+    screen.ts                # `Screen` phase (`'title' | 'play'`), `dunesdayBest`, `Effects`, and `./world/*/index.ts` loader
     render.ts                # DPR-scaled pixel-art renderer, camera centering, HUD, title & game-over views
-    effects.ts, constants.ts # Dual carved ski tracks, snowfall, particle bursts, dune shading, desert colour palette
+    effects.ts, constants.ts # Particle bursts, announcement banners, dune shading, desert colour palette
     hooks/
       useControls.ts         # Window keyboard (`Arrows`/`A-D`, `Space`, `Enter`, `R`), half-screen touch steering & double-tap jump
       useAnimationFrame.ts   # `requestAnimationFrame` loop hook
     components/
       GameCanvas.tsx, .css   # Full-viewport `<canvas>` (`touch-action: none`), animation & input wiring
-    sandworm/                # Standalone, zero-dependency sandworm module (optionally loaded by `screen.ts`; safe to delete)
-      index.ts               # Public sandworm barrel export
-      sandworm.ts            # `Sandworms` simulation, seeded `slopeWorm`/`wormGap`, jaw hitboxes, `WORM_LINES`, `drawWorm`
-      sprites.ts             # Standalone `WORM_SIZE` & cached `getWormSprites()` pixel-art frames
+    world/                   # Self-contained, zero-dependency world modules (auto-discovered by `screen.ts`; any/all safe to delete)
+      cactus/                # Stationary saguaro cactus hazard (`Cacti`)
+      coin/                  # Bobbing gold coin pickup (`Coins`, +50 pts)
+      flag/                  # Latverian banner flag pickup (`Flags`, +200 pts)
+      ramp/                  # Wooden launch ramp (`Ramps`, high-altitude jump)
+      rock/                  # Stationary desert boulder hazard (`Rocks`)
+      sandworm/              # Rumbling wormsign & lethal erupting sandworm (`Sandworms`)
+      skull/                 # Shattering bleached desert skull hazard (`Skulls`)
+      snowfall/              # Drifting desert snowfall overlay (`Snowfall`)
+      tracks/                # Dual carved sand ski tracks behind grounded skiers (`SkiTracks`)
+      tumbleweed/            # Sideways-rolling, bouncing tumbleweed hazard (`Tumbleweeds`)
   mp_engine/                 # Pure TS multiplayer engine (no DOM/React; extends `src/sp_engine/Game`)
     index.ts                 # Public multiplayer engine barrel export
     roomGame.ts              # `RoomGame extends Game`: room transport, host/guest sync start, remote `skiers()`
@@ -62,7 +68,7 @@ scripts/
 ## Key Domain & Protocol Facts
 
 - **Optional plug-in folders (`import.meta.glob`)**:
-  - `src/sp_ui/sandworm/` has zero imports outside its own folder; `src/sp_ui/screen.ts` loads `./sandworm/index.ts` via `import.meta.glob` when present and runs without sandworms if deleted.
+  - `src/sp_ui/world/*/` holds 10 standalone, zero-dependency world modules (`cactus`, `coin`, `flag`, `ramp`, `rock`, `sandworm`, `skull`, `snowfall`, `tracks`, `tumbleweed`); `src/sp_ui/screen.ts` auto-loads `./world/*/index.ts` via a single `import.meta.glob` without naming individual modules, so deleting any subset (or all of `src/sp_ui/world/`) leaves the game fully functional.
   - `src/App.tsx` loads `./mp_ui/index.ts` (`MultiplayerGame`) via `import.meta.glob` when a multiplayer UI folder is present, falling back to singleplayer `GameCanvas`.
 - **Shared seeded slope & host-started rooms**: In `RoomGame` / `worker`, the player who creates/first joins a room is the host (automatically promoted to the next earliest player if the host leaves). Only the host can start a round (`{ t: 'start' }`), causing the relay to broadcast `{ t: 'start', seed, order }` so every player in the room launches simultaneously side-by-side on the same seeded slope without mid-run pop-in. Skiers pass through one another without player-to-player collision.
 - **Room codes & URLs**: Valid room codes match `/^[a-z0-9-]{3,32}$/` (normalized to lowercase). Shareable room links have the canonical form `<origin><pathname>?room=<roomCode>` (excluding local query params like `?name=`).

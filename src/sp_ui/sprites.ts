@@ -1,7 +1,5 @@
-import { OBJECT_SIZE } from '../sp_engine';
-
-// Pixel-art sprites, defined as strings: each character is one pixel,
-// looked up in PALETTE ('.' or any unknown character is transparent).
+// Pixel-art skier, Santa hat, and HUD sprites, defined as strings: each character
+// is one pixel, looked up in PALETTE ('.' or any unknown character is transparent).
 
 const PALETTE: Record<string, string> = {
   g: '#2f6b2a', // cloak green
@@ -11,15 +9,6 @@ const PALETTE: Record<string, string> = {
   w: '#f4f4f4',
   k: '#111111',
   r: '#c0392b',
-  b: '#6b3d1c', // brown
-  B: '#3e2410',
-  c: '#3f8f3a', // cactus
-  C: '#26612a',
-  s: '#bfa06a', // stone light
-  S: '#7d6a48',
-  y: '#ffd23f',
-  Y: '#c99a00',
-  o: '#e07b28',
   e: '#7cfc00', // eye glow
 };
 
@@ -95,7 +84,7 @@ export function hatSprite(color: string): HTMLCanvasElement {
   return s;
 }
 
-type SpriteKey = 'down' | 'left' | 'right' | 'crash' | keyof typeof OBJECT_SIZE;
+type SpriteKey = 'down' | 'left' | 'right' | 'crash' | 'life';
 
 let spritesCache: Record<SpriteKey, HTMLCanvasElement> | null = null;
 
@@ -106,45 +95,8 @@ export function getSprites(): Record<SpriteKey, HTMLCanvasElement> {
       left: sprite([...skierBase, ...skisLeft]),
       right: sprite([...skierBase, ...skisRight]),
       crash: sprite(crashRows),
-      cactus: sprite([
-        '...cc...',
-        '..cCcc..',
-        'c.cccc..',
-        'cccccc.c',
-        '.cCccccc',
-        '..cccc..',
-        '..cCcc..',
-        '..cccc..',
-        '..cccc..',
-        '..CCCC..',
-      ]),
-      rock: sprite(['..ssss..', '.ssssSs.', 'sssSSsSs', 'sSSsSSSS', '.SSSSSS.']),
-      skull: sprite(['.wwww.', 'wwwwww', 'wkwwkw', 'wwwwww', '.wkkw.', '.w.w..']),
-      tumble: sprite([
-        '..bBb..',
-        '.b.B.b.',
-        'bB.b.Bb',
-        'B.bBb.B',
-        'bB.b.Bb',
-        '.b.B.b.',
-        '..bBb..',
-      ]),
-      coin: sprite(['.yyy.', 'yYyYy', 'yYYYy', 'yYyYy', '.yyy.']),
-      ramp: sprite([
-        '..........ooo',
-        '.......ooooob',
-        '....oooooobbb',
-        '.oooooobbbbbb',
-        'oobbbbbbbbbbb',
-      ]),
-      flag: sprite(['kgggg', 'kgggG', 'kgg..', 'k....', 'k....', 'k....']),
+      life: sprite(['.wwww.', 'wwwwww', 'wkwwkw', 'wwwwww', '.wkkw.', '.w.w..']),
     };
-    if (import.meta.env.DEV) {
-      for (const [type, size] of Object.entries(OBJECT_SIZE)) {
-        const s = spritesCache[type as keyof typeof OBJECT_SIZE];
-        if (s.width !== size.w || s.height !== size.h) console.error(`OBJECT_SIZE.${type} does not match its sprite`);
-      }
-    }
   }
   return spritesCache;
 }

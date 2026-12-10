@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PLAYER_SCREEN_Y, TICK_MS } from './constants';
 import { Game } from './game';
-import { BASE_SPEED } from './run';
+import { BASE_SPEED, createRun, step } from './run';
 
 describe('Game (singleplayer engine)', () => {
   it('initializes with a red hat and a numbered SKIER default name', () => {
@@ -28,5 +28,31 @@ describe('Game (singleplayer engine)', () => {
     const skiers = game.skiers();
     expect(skiers).toHaveLength(1);
     expect(skiers[0]).toMatchObject({ self: true, name: 'DOOM', hat: '#5ce1e6' });
+  });
+
+  it('jumps once per key press, lands back on the sand, and ends the run after a final crash', () => {
+    const run = createRun(42);
+    // Release initial jumpHeld latch first, then jump.
+    step(run, { left: false, right: false, jump: false });
+    const jumpEvents = step(run, { left: false, right: false, jump: true });
+    expect(jumpEvents.map((e) => e.type)).toContain('jump');
+    expect(run.player.z).toBeGreaterThan(0);
+
+    let landed = false;
+    for (let i = 0; i < 60 && !landed; i++) {
+      if (step(run, { left: false, right: false, jump: false }).some((e) => e.type === 'land')) {
+        landed = true;
+      }
+    }
+    expect(landed).toBe(true);
+    expect(run.player.z).toBe(0);
+
+    run.lives = 0;
+    run.crashT = 2;
+    step(run, { left: false, right: false, jump: false });
+    expect(run.over).toBe(false);
+    const overEvents = step(run, { left: false, right: false, jump: false });
+    expect(run.over).toBe(true);
+    expect(overEvents.map((e) => e.type)).toContain('over');
   });
 });

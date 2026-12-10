@@ -196,3 +196,49 @@ export class Sandworms {
     }));
   }
 }
+
+export function createWorldElement(options?: SandwormsOptions) {
+  const worms = new Sandworms(options);
+  return {
+    reset: () => worms.reset(),
+    step: (seed: number, cameraY: number) =>
+      worms.step(seed, cameraY).flatMap((pt) => [
+        { x: pt.x, y: pt.y, color: TREMOR_SHADOW, count: 10 },
+        { x: pt.x, y: pt.y, color: TREMOR_HIGHLIGHT, count: 6 },
+      ]),
+    interact: ({
+      playerBox,
+      z,
+      crashed,
+      peers,
+    }: {
+      playerBox: HitBox;
+      z: number;
+      crashed: boolean;
+      peers: Array<{ id: string; box: HitBox; z: number; down: boolean }>;
+    }) => {
+      const events: Array<
+        | { type: 'devour'; targetId: string }
+        | { type: 'burst'; x: number; y: number; color: string; count: number }
+        | { type: 'say'; text: string; ticks: number }
+      > = [];
+      for (const peer of peers) {
+        if (peer.down && worms.hits(peer.box, peer.z)) {
+          events.push({ type: 'devour', targetId: peer.id });
+        }
+      }
+      if (!crashed && worms.hits(playerBox, z)) {
+        const bx = playerBox.x + 3;
+        const by = playerBox.y;
+        events.push(
+          { type: 'devour', targetId: 'self' },
+          { type: 'burst', x: bx, y: by, color: '#c0392b', count: 16 },
+          { type: 'burst', x: bx, y: by, color: '#2f6b2a', count: 12 },
+          { type: 'say', text: WORM_LINES[Math.floor(Math.random() * WORM_LINES.length)], ticks: 80 },
+        );
+      }
+      return events;
+    },
+    drawables: (ctx: CanvasRenderingContext2D, cameraY: number) => worms.drawables(ctx, cameraY),
+  };
+}

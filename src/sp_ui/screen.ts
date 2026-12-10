@@ -1,5 +1,5 @@
 import { nextHat, randomHatColor, type Controls, type Game, type SkierView, type TickResult } from '../sp_engine';
-import { BEST_SCORE_KEY, COLORS, H, SLOPE_W } from './constants';
+import { BEST_SCORE_KEY, COLORS, CRASH_LINES, H, SLOPE_W } from './constants';
 import { Effects } from './effects';
 
 export type Phase = 'title' | 'play';
@@ -25,21 +25,51 @@ export interface SceneItem {
   draw: () => void;
 }
 
-interface SandwormField {
-  reset(): void;
-  step(seed: number, cameraY: number): Array<{ x: number; y: number }>;
-  hits(box: { x: number; y: number; w: number; h: number }, z?: number): unknown;
-  drawables(ctx: CanvasRenderingContext2D, cameraY: number): SceneItem[];
+interface HitBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
-interface SandwormModule {
-  Sandworms?: new (options?: { fieldWidth?: number; viewHeight?: number }) => SandwormField;
-  WORM_LINES?: readonly string[];
+interface WorldOptions {
+  fieldWidth?: number;
+  viewHeight?: number;
 }
 
-const sandwormMod = Object.values(
-  import.meta.glob<SandwormModule>('./sandworm/index.ts', { eager: true }),
-)[0];
+type WorldOutcome =
+  | { type: 'score'; points: number }
+  | { type: 'launch'; vz: number }
+  | { type: 'crash' }
+  | { type: 'devour'; targetId: string }
+  | { type: 'burst'; x: number; y: number; color: string; count: number }
+  | { type: 'say'; text: string; ticks: number };
+
+interface WorldElement {
+  reset?(): void;
+  tickAmbient?(): void;
+  step?(seed: number, cameraY: number): Array<{ x: number; y: number; color: string; count: number }> | void;
+  interact?(ctx: {
+    playerBox: HitBox;
+    z: number;
+    speed: number;
+    crashed: boolean;
+    invulnerable: boolean;
+    peers: Array<{ id: string; box: HitBox; z: number; down: boolean }>;
+  }): WorldOutcome[];
+  recordSkier?(id: string, x: number, y: number, grounded: boolean): void;
+  tickPlay?(): void;
+  drawGround?(ctx: CanvasRenderingContext2D, cameraY: number): void;
+  drawables?(ctx: CanvasRenderingContext2D, cameraY: number): SceneItem[];
+  drawOverlay?(ctx: CanvasRenderingContext2D, viewX: number, viewWidth: number): void;
+}
+
+const worldModules = Object.values(
+  import.meta.glob<{ createWorldElement?: (options?: WorldOptions) => WorldElement }>(
+    './world/*/index.ts',
+    { eager: true },
+  ),
+);
 
 function loadBest(): number {
   return Number(localStorage.getItem(BEST_SCORE_KEY) ?? 0) || 0;
@@ -47,16 +77,14 @@ function loadBest(): number {
 
 /**
  * Singleplayer screen controller: manages the title vs. play phase, best score,
- * visual effects, and hat selection. An outer layer (such as multiplayer) can
- * customize how a run is started via `startRun`.
+ * visual effects, hat selection, and every world module present under `./world/`.
  */
 export class Screen {
   phase: Phase = 'title';
   best = loadBest();
   readonly fx = new Effects();
-  private readonly sandworms: SandwormField | null = sandwormMod?.Sandworms
-    ? new sandwormMod.Sandworms({ fieldWidth: SLOPE_W, viewHeight: H })
-    : null;
+
+  private readonly world: WorldElement[];
   private readonly hiddenSkiers = new Set<string>();
 
   constructor(
@@ -66,9 +94,14 @@ export class Screen {
       return true;
     },
   ) {
+    const opts: WorldOptions = { fieldWidth: SLOPE_W, viewHeight: H };
+    this.world = worldModules
+      .map((m) => m.createWorldElement?.(opts) ?? null)
+      .filter((el): el is WorldElement => el !== null);
+
     this.game.onRunStart = () => {
       this.fx.reset();
-      this.sandworms?.reset();
+      for (const el of this.world) el.reset?.();
       this.hiddenSkiers.clear();
       this.phase = 'play';
     };
@@ -120,8 +153,20 @@ export class Screen {
     return this.hiddenSkiers.has(skier.self ? 'self' : skier.id);
   }
 
+  drawGround(ctx: CanvasRenderingContext2D, cam: number) {
+    for (const el of this.world) el.drawGround?.(ctx, cam);
+  }
+
+  drawOverlay(ctx: CanvasRenderingContext2D, viewX: number, viewWidth: number) {
+    for (const el of this.world) el.drawOverlay?.(ctx, viewX, viewWidth);
+  }
+
   sceneItems(ctx: CanvasRenderingContext2D, cam: number): SceneItem[] {
-    return this.sandworms?.drawables(ctx, cam) ?? [];
+    const items: SceneItem[] = [];
+    for (const el of this.world) {
+      if (el.drawables) items.push(...el.drawables(ctx, cam));
+    }
+    return items;
   }
 
   frame(elapsedMs: number, controls: () => Controls) {
@@ -129,7 +174,7 @@ export class Screen {
   }
 
   private onTick({ events, cameraDy }: TickResult) {
-    this.fx.tickSnow();
+    for (const el of this.world) el.tickAmbient?.();
     if (this.phase !== 'play') return;
     for (const e of events) {
       if (e.type === 'over' && e.score > this.best) {
@@ -140,34 +185,80 @@ export class Screen {
     this.fx.handle(events);
 
     const run = this.game.run;
-    if (run && !run.over && this.sandworms) {
-      for (const pt of this.sandworms.step(run.seed, this.game.camera())) {
-        this.fx.burst(pt.x, pt.y, COLORS.trail, 10);
-        this.fx.burst(pt.x, pt.y, COLORS.trailEdge, 6);
+    if (run && !run.over) {
+      const cam = this.game.camera();
+      for (const el of this.world) {
+        const bursts = el.step?.(run.seed, cam);
+        if (bursts) {
+          for (const b of bursts) this.fx.burst(b.x, b.y, b.color, b.count);
+        }
       }
+
       const p = run.player;
-      if (run.crashT === 0 && this.sandworms.hits({ x: p.x + 2, y: p.y + 10, w: 7, h: 8 }, p.z)) {
-        this.hiddenSkiers.add('self');
-        run.lives = 0;
-        run.speed = 0;
-        run.crashT = 45;
-        p.vx = 0;
-        this.fx.burst(p.x + 5, p.y + 10, COLORS.red, 16);
-        this.fx.burst(p.x + 5, p.y + 10, COLORS.cloak, 12);
-        const lines = sandwormMod?.WORM_LINES;
-        if (lines?.length) this.fx.say(lines[Math.floor(Math.random() * lines.length)], 80);
-      }
-      for (const s of this.game.skiers()) {
-        if (!s.self && (s.crashed || s.over) && !this.hiddenSkiers.has(s.id)) {
-          if (this.sandworms.hits({ x: s.x + 2, y: s.y + 10, w: 7, h: 8 }, s.z)) {
-            this.hiddenSkiers.add(s.id);
+      const playerBox: HitBox = { x: p.x + 2, y: p.y + 10, w: 7, h: 8 };
+      const peers = this.game
+        .skiers()
+        .filter((s) => !s.self)
+        .map((s) => ({
+          id: s.id,
+          box: { x: s.x + 2, y: s.y + 10, w: 7, h: 8 },
+          z: s.z,
+          down: s.crashed || s.over,
+        }));
+
+      for (const el of this.world) {
+        const outcomes = el.interact?.({
+          playerBox,
+          z: p.z,
+          speed: run.speed,
+          crashed: run.crashT > 0,
+          invulnerable: p.inv > 0,
+          peers,
+        });
+        if (!outcomes) continue;
+        for (const o of outcomes) {
+          switch (o.type) {
+            case 'score':
+              run.score += o.points;
+              break;
+            case 'launch':
+              p.vz = o.vz;
+              break;
+            case 'crash':
+              run.lives--;
+              run.crashT = 60;
+              p.vx = 0;
+              this.fx.burst(p.x + 5, p.y + 10, COLORS.cloak, 14);
+              this.fx.say(CRASH_LINES[Math.floor(Math.random() * CRASH_LINES.length)], 60);
+              break;
+            case 'devour':
+              this.hiddenSkiers.add(o.targetId);
+              if (o.targetId === 'self') {
+                run.lives = 0;
+                run.speed = 0;
+                run.crashT = 45;
+                p.vx = 0;
+              }
+              break;
+            case 'burst':
+              this.fx.burst(o.x, o.y, o.color, o.count);
+              break;
+            case 'say':
+              this.fx.say(o.text, o.ticks);
+              break;
           }
         }
       }
     }
 
-    for (const s of this.game.skiers()) {
-      this.fx.trail(s.id, s.x, s.y, !s.crashed && !s.over && !this.isSkierHidden(s) && s.z === 0);
+    const skiers = this.game.skiers();
+    for (const el of this.world) {
+      if (el.recordSkier) {
+        for (const s of skiers) {
+          el.recordSkier(s.id, s.x, s.y, !s.crashed && !s.over && !this.isSkierHidden(s) && s.z === 0);
+        }
+      }
+      el.tickPlay?.();
     }
     this.fx.tick(cameraDy);
   }
