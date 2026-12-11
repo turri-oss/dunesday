@@ -16,3 +16,75 @@
   user-select: none;
   -webkit-touch-callout: none;
 }
+
+.game-over-invite-slot {
+  position: absolute;
+  top: 66.67%;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(8px, 2.5vh, 24px) 12px 8px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.game-over-invite {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(3px, 0.7vh, 6px);
+  max-width: min(440px, calc(100vw - 24px));
+  padding: clamp(8px, 1.6vh, 14px) clamp(12px, 2.5vw, 20px);
+  background: rgba(16, 10, 5, 0.84);
+  border: 2px solid #ffd23f;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  text-shadow: 1px 1px 0 #000;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition: transform 90ms ease, background-color 90ms ease, border-color 90ms ease;
+}
+
+.game-over-invite:hover,
+.game-over-invite:focus-visible {
+  background: rgba(28, 17, 8, 0.94);
+  border-color: #fff;
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.game-over-invite:active {
+  transform: translateY(1px);
+}
+
+.game-over-invite-kicker {
+  color: #7cfc00;
+  font-size: clamp(9px, 1.35vh, 12px);
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+}
+
+.game-over-invite-text {
+  color: #fff;
+  font-size: clamp(11px, 1.7vh, 15px);
+  line-height: 1.35;
+}
+
+.game-over-invite-cta {
+  color: #ffd23f;
+  font-size: clamp(10px, 1.5vh, 13px);
+  letter-spacing: 0.05em;
+  line-height: 1.25;
+}
+
+.game-over-invite:hover .game-over-invite-cta,
+.game-over-invite:focus-visible .game-over-invite-cta {
+  text-decoration: underline;
+}

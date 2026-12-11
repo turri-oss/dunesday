@@ -1,6 +1,7 @@
 export { H, SLOPE_W } from '../sp_engine';
 
 export const BEST_SCORE_KEY = 'dunesdayBest';
+export const WEBINAR_URL = 'https://luma.com/65szgzs0';
 
 export const COLORS = {
   sand: '#e8c27a',
