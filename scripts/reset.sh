@@ -7,4 +7,4 @@ cd "$(dirname "$0")/.."
 git fetch origin main
 git checkout -f main
 git reset --hard origin/main
-git clean -fd
+git clean -ffd
