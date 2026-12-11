@@ -8,3 +8,4 @@ git fetch origin main
 git checkout -f main
 git reset --hard origin/main
 git clean -ffd
+rm -rf .turri
