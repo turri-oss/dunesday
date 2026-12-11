@@ -99,13 +99,3 @@ npx tsc -b                # Type-check web client & tests
 npm run build             # Type-check and build production bundle into `dist/`
 npm run typecheck:relay   # Generate Wrangler types and type-check `worker/`
 ```
-
-## Capture Guidance (Fast Best-Effort Demo Mode)
-
-Whenever running `/capture` on Dunesday (whole codebase or a piece), treat it as a **live demo** and optimise for speed and clarity:
-
-- **Provide info upfront**: Right as you start (alongside your first `capture_progress` call), post a brief upfront overview in the chat summarizing what you are capturing, the module(s) and functional specs you plan to write, and key assumptions.
-- **Make a quick best-first-guess pass (never pause to ask)**: Do not call `ask_user` during capture. Infer a clean user-level draft directly from the codebase map, the repository map & domain facts in this `AGENTS.md`, and only the key entry-point files you actually need to inspect.
-- **Work directly without sub-agents**: Do not spawn `subagent` writers, helpers, or shell runners - this codebase is small enough to draft directly in a fraction of the time.
-- **Start background testing scripts immediately**: Write and `parse` the first `.plain` module right away so `implement-unit-testing-script` and `implement-conformance-testing-script` run in the background in parallel while you finish any remaining files and `report.md`.
-- **Skip slow verification sweeps**: Skip running scenarios against an isolated copy of the original codebase and skip exhaustive `capture_coverage` sweeps. Record in `report.md` that this was a quick best-effort demo pass and note any inferred details or deferred areas.
