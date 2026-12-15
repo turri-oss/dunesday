@@ -1,4 +1,4 @@
-import { isValidRoomCode } from '../../src/mp_engine/protocol';
+import { isValidRoomCode } from '../../src/engine/net/protocol';
 
 export { Room } from './room';
 

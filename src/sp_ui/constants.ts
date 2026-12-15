@@ -1,4 +1,4 @@
-export { H, SLOPE_W } from '../sp_engine';
+export { H, SLOPE_W } from '../engine';
 
 export const BEST_SCORE_KEY = 'dunesdayBest';
 export const WEBINAR_URL = 'https://luma.com/65szgzs0';

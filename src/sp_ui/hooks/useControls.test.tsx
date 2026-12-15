@@ -1,7 +1,7 @@
 import { act, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BASE_SPEED, Game, TICK_MS, type Controls } from '../../sp_engine';
+import { BASE_SPEED, Game, TICK_MS, type Controls } from '../../engine';
 import { Screen } from '../screen';
 import { useControls, type TapPoint } from './useControls';
 

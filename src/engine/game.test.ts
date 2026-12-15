@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { Game, PLAYER_SCREEN_Y, type HatColor } from '../sp_engine';
+import { describe, expect, it, vi } from 'vitest';
+import { PLAYER_SCREEN_Y, TICK_MS } from './constants';
+import { Game } from './game';
 import {
   PROTOCOL_VERSION,
   sanitizeProfile,
@@ -7,9 +8,10 @@ import {
   type ClientMessage,
   type PeerInfo,
   type ServerMessage,
-} from './protocol';
-import { RoomGame } from './roomGame';
-import type { ConnectionStatus, Transport } from './transport';
+} from './net/protocol';
+import type { ConnectionStatus, Transport } from './net/transport';
+import type { HatColor } from './profile';
+import { BASE_SPEED, createRun, step } from './run';
 
 /** In-memory simulation of `worker/src/room.ts` for testing multi-client rooms. */
 class FakeRelayRoom {
@@ -132,23 +134,69 @@ class FakeTransport implements Transport {
   }
 }
 
-describe('RoomGame (multiplayer engine extending Game)', () => {
-  it('is an instance of the singleplayer Game and works in solo mode when no room is joined', () => {
-    const game = new RoomGame();
-    expect(game).toBeInstanceOf(Game);
+describe('Game (solo simulation)', () => {
+  it('initializes in solo mode with a red hat and a numbered SKIER default name', () => {
+    const game = new Game();
     expect(game.connection).toBe('solo');
-    game.start(99);
-    expect(game.run?.seed).toBe(99);
-    expect(game.skiers()).toHaveLength(1);
+    expect(game.profile.hat).toBe('red');
+    expect(game.profile.name).toMatch(/^SKIER \d{3}$/);
+    expect(game.run).toBeNull();
+    expect(game.skiers()).toEqual([]);
   });
 
+  it('starts a run at BASE_SPEED, fires onRunStart, and advances downhill across ticks', () => {
+    const game = new Game({ profile: { name: 'DOOM', hat: '#5ce1e6' } });
+    const onStart = vi.fn();
+    game.onRunStart = onStart;
+
+    game.start(12345);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(game.run).not.toBeNull();
+    expect(game.run!.speed).toBe(BASE_SPEED);
+    expect(game.run!.player.y).toBe(PLAYER_SCREEN_Y);
+
+    game.advance(TICK_MS * 3, () => ({ left: false, right: true, jump: false }));
+    expect(game.camera()).toBeGreaterThan(0);
+    const skiers = game.skiers();
+    expect(skiers).toHaveLength(1);
+    expect(skiers[0]).toMatchObject({ self: true, name: 'DOOM', hat: '#5ce1e6' });
+  });
+
+  it('jumps once per key press, lands back on the sand, and ends the run after a final crash', () => {
+    const run = createRun(42);
+    // Release initial jumpHeld latch first, then jump.
+    step(run, { left: false, right: false, jump: false });
+    const jumpEvents = step(run, { left: false, right: false, jump: true });
+    expect(jumpEvents.map((e) => e.type)).toContain('jump');
+    expect(run.player.z).toBeGreaterThan(0);
+
+    let landed = false;
+    for (let i = 0; i < 60 && !landed; i++) {
+      if (step(run, { left: false, right: false, jump: false }).some((e) => e.type === 'land')) {
+        landed = true;
+      }
+    }
+    expect(landed).toBe(true);
+    expect(run.player.z).toBe(0);
+
+    run.lives = 0;
+    run.crashT = 2;
+    step(run, { left: false, right: false, jump: false });
+    expect(run.over).toBe(false);
+    const overEvents = step(run, { left: false, right: false, jump: false });
+    expect(run.over).toBe(true);
+    expect(overEvents.map((e) => e.type)).toContain('over');
+  });
+});
+
+describe('Game (multiplayer rooms)', () => {
   it('assigns host to the creator, blocks guests from starting, and launches everyone side-by-side when host starts', () => {
     const relay = new FakeRelayRoom();
     const code = 'dune-test';
 
-    const host = new RoomGame({ room: code, profile: { name: 'ZAN', hat: 'red' }, transport: relay.connect });
-    const guestA = new RoomGame({ room: code, profile: { name: 'ANA', hat: 'green' }, transport: relay.connect });
-    const guestB = new RoomGame({ room: code, profile: { name: 'BOB', hat: '#5ce1e6' }, transport: relay.connect });
+    const host = new Game({ room: code, profile: { name: 'ZAN', hat: 'red' }, transport: relay.connect });
+    const guestA = new Game({ room: code, profile: { name: 'ANA', hat: 'green' }, transport: relay.connect });
+    const guestB = new Game({ room: code, profile: { name: 'BOB', hat: '#5ce1e6' }, transport: relay.connect });
 
     expect(host.isHost).toBe(true);
     expect(guestA.isHost).toBe(false);
@@ -183,8 +231,8 @@ describe('RoomGame (multiplayer engine extending Game)', () => {
     const relay = new FakeRelayRoom();
     const code = 'dune-late';
 
-    const host = new RoomGame({ room: code, profile: { name: 'HOST' }, transport: relay.connect });
-    const friend = new RoomGame({ room: code, profile: { name: 'ALLY' }, transport: relay.connect });
+    const host = new Game({ room: code, profile: { name: 'HOST' }, transport: relay.connect });
+    const friend = new Game({ room: code, profile: { name: 'ALLY' }, transport: relay.connect });
     host.requestStart();
 
     for (let i = 0; i < 8; i++) {
@@ -192,7 +240,7 @@ describe('RoomGame (multiplayer engine extending Game)', () => {
       friend.tick({ left: false, right: false, jump: false });
     }
 
-    const late = new RoomGame({ room: code, profile: { name: 'LATE' }, transport: relay.connect });
+    const late = new Game({ room: code, profile: { name: 'LATE' }, transport: relay.connect });
     expect(late.run).toBeNull();
     expect(host.skiers().map((s) => s.name)).not.toContain('LATE');
 
@@ -211,7 +259,7 @@ describe('RoomGame (multiplayer engine extending Game)', () => {
 
   it('promotes the next player to host when the creator leaves and supports arbitrary room sizes', () => {
     const relay = new FakeRelayRoom();
-    const games = Array.from({ length: 30 }, () => new RoomGame({ room: 'dune-crowd', transport: relay.connect }));
+    const games = Array.from({ length: 30 }, () => new Game({ room: 'dune-crowd', transport: relay.connect }));
 
     expect(games[0].isHost).toBe(true);
     expect(games[1].isHost).toBe(false);

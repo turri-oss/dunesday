@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import { H, type Controls } from '../../sp_engine';
+import { H, type Controls } from '../../engine';
 
 const BLOCKED_KEYS = new Set(['ArrowLeft', 'ArrowRight', ' ']);
 

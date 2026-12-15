@@ -19,15 +19,19 @@ tsconfig.json                # TypeScript config for `src/` and `vite.config.ts`
 vite.config.ts               # Vite config (`base: './'`, `@vitejs/plugin-react`)
 src/
   main.tsx, App.tsx, index.css, vite-env.d.ts  # React root (mounts optional `./mp_ui` if present, else `GameCanvas`)
-  sp_engine/                 # Pure TS singleplayer engine (no DOM, React, or networking)
-    index.ts                 # Public singleplayer engine barrel export
-    game.ts                  # Base `Game`: runs, profiles, fixed clock, `start()`, `advance()`, `tick()`, `skiers()`
-    run.ts                   # Single-player tick simulation (steering, speed, jumps, crashes, score, lives)
+  engine/                    # Pure TS game & multiplayer room engine (no DOM or React)
+    index.ts                 # Public engine barrel export
+    game.ts                  # Unified `Game`: runs, profiles, fixed clock, multiplayer rooms, sync start, `skiers()`
+    run.ts                   # Downhill tick simulation (steering, speed, jumps, crashes, score, lives)
     rng.ts                   # `mulberry32` PRNG, `mix`, `hashString`, `randomSeed`
     clock.ts                 # `FixedClock` converting elapsed ms into 60 Hz ticks
     profile.ts               # `HATS`, `DEFAULT_HAT` (`red`), `randomHatColor`, `randomSkierName`, `sanitizeName`, `nextHat`
     constants.ts, types.ts   # Engine dimensions (`SLOPE_W = 400`, `H = 240`), skier/run types
-  sp_ui/                     # Standalone singleplayer 2D Canvas UI (depends on `src/sp_engine/`)
+    net/
+      protocol.ts            # Shared client/relay protocol v4, room-code regex, limits, state sanitizers
+      transport.ts           # `Transport` interface & auto-reconnecting `WebSocketTransport`
+      remote.ts              # `RemoteSkiers` dead-reckoning prediction & smoothing between 15 Hz snapshots
+  sp_ui/                     # Standalone singleplayer 2D Canvas UI (depends on `src/engine/`)
     index.ts                 # Public singleplayer UI barrel export
     sprites.ts               # Skier, Santa hat (`hatSprite`), and HUD life pixel-art sprites
     screen.ts                # `Screen` phase (`'title' | 'play'`), `dunesdayBest`, `Effects`, and `./world/*/index.ts` loader
@@ -49,20 +53,15 @@ src/
       snowfall/              # Drifting desert snowfall overlay (`Snowfall`)
       tracks/                # Dual carved sand ski tracks behind grounded skiers (`SkiTracks`)
       tumbleweed/            # Sideways-rolling, bouncing tumbleweed hazard (`Tumbleweeds`)
-  mp_engine/                 # Pure TS multiplayer engine (no DOM/React; extends `src/sp_engine/Game`)
-    index.ts                 # Public multiplayer engine barrel export
-    roomGame.ts              # `RoomGame extends Game`: room transport, host/guest sync start, remote `skiers()`
-    protocol.ts              # Shared client/relay protocol v4, room-code regex, limits, state sanitizers
-    transport.ts             # `Transport` interface & auto-reconnecting `WebSocketTransport`
-    remote.ts                # `RemoteSkiers` dead-reckoning prediction & smoothing between 15 Hz snapshots
 worker/
   wrangler.jsonc             # Cloudflare Worker & `Room` Durable Object config (`ALLOWED_ORIGINS`)
-  tsconfig.json              # Worker TypeScript config (shares `src/mp_engine/protocol.ts` and `src/sp_engine/profile.ts`)
+  tsconfig.json              # Worker TypeScript config (shares `src/engine/net/protocol.ts` and `src/engine/profile.ts`)
   src/
     index.ts                 # Validates `/rooms/:code`, `Upgrade: websocket`, `Origin`, routes to Durable Object
     room.ts                  # `Room` Durable Object (WebSocket Hibernation API, host tracking, sync start, rate limits)
 scripts/
   deploy-pages.sh            # Builds `dist/` and pushes to `gh-pages`
+  reset.sh                   # Resets working tree and `main` branch to `origin/main`
 ```
 
 ## Key Domain & Protocol Facts
@@ -70,10 +69,10 @@ scripts/
 - **Optional plug-in folders (`import.meta.glob`)**:
   - `src/sp_ui/world/*/` holds 10 standalone, zero-dependency world modules (`cactus`, `coin`, `flag`, `ramp`, `rock`, `sandworm`, `skull`, `snowfall`, `tracks`, `tumbleweed`); `src/sp_ui/screen.ts` auto-loads `./world/*/index.ts` via a single `import.meta.glob` without naming individual modules, so deleting any subset (or all of `src/sp_ui/world/`) leaves the game fully functional.
   - `src/App.tsx` loads `./mp_ui/index.ts` (`MultiplayerGame`) via `import.meta.glob` when a multiplayer UI folder is present, falling back to singleplayer `GameCanvas`.
-- **Shared seeded slope & host-started rooms**: In `RoomGame` / `worker`, the player who creates/first joins a room is the host (automatically promoted to the next earliest player if the host leaves). Only the host can start a round (`{ t: 'start' }`), causing the relay to broadcast `{ t: 'start', seed, order }` so every player in the room launches simultaneously side-by-side on the same seeded slope without mid-run pop-in. Skiers pass through one another without player-to-player collision.
+- **Shared seeded slope & host-started rooms**: In `Game` / `worker`, the player who creates/first joins a room is the host (automatically promoted to the next earliest player if the host leaves). Only the host can start a round (`{ t: 'start' }`), causing the relay to broadcast `{ t: 'start', seed, order }` so every player in the room launches simultaneously side-by-side on the same seeded slope without mid-run pop-in. Skiers pass through one another without player-to-player collision.
 - **Room codes & URLs**: Valid room codes match `/^[a-z0-9-]{3,32}$/` (normalized to lowercase). Shareable room links have the canonical form `<origin><pathname>?room=<roomCode>` (excluding local query params like `?name=`).
 - **Santa hats & profiles**: `HATS` defines 7 ordered preset colours (`red`, `green`, `blue`, `gold`, `purple`, `pink`, `black`), defaulting to `red` (`DEFAULT_HAT`), and `randomHatColor()` generates vivid custom `#rrggbb` Santa hat colours (triggered via `R` or tapping/clicking `RANDOM HAT` on the title screen). `Game.setProfile({ hat, name })` updates the local profile and immediately sends `{ t: 'profile', name, hat }` when connected.
-- **Wire protocol (`src/mp_engine/protocol.ts`)**:
+- **Wire protocol (`src/engine/net/protocol.ts`)**:
   - `PROTOCOL_VERSION = 4`, WebSocket URL `<relayUrl>/rooms/<roomCode>`.
   - Limits: outdated protocol closes with `4004`, `MAX_MESSAGE_BYTES = 512` (`1009`), `MAX_MESSAGES_PER_SECOND = 40` (`1008`). Rooms allow any number of players.
   - Local skier state is broadcast every 4 ticks (`15 Hz` at `60 Hz` tick rate).

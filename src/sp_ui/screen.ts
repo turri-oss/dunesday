@@ -1,4 +1,4 @@
-import { nextHat, randomHatColor, type Controls, type Game, type SkierView, type TickResult } from '../sp_engine';
+import { nextHat, randomHatColor, type Controls, type Game, type SkierView, type TickResult } from '../engine';
 import { BEST_SCORE_KEY, COLORS, CRASH_LINES, H, SLOPE_W } from './constants';
 import { Effects } from './effects';
 

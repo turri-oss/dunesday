@@ -1,4 +1,4 @@
-import { hatHex, type SkierView } from '../sp_engine';
+import { hatHex, type SkierView } from '../engine';
 import { COLORS, H, SLOPE_W } from './constants';
 import type { PromptLine, SceneItem, Screen, ScreenPrompts } from './screen';
 import { HAT_OFFSET_Y, getSprites, hatSprite } from './sprites';

@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Game, TICK_MS } from '../../sp_engine';
+import { Game, TICK_MS } from '../../engine';
 import { WEBINAR_URL } from '../constants';
 import { Screen } from '../screen';
 import GameCanvas from './GameCanvas';

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Game } from '../../sp_engine';
+import { Game } from '../../engine';
 import { WEBINAR_URL } from '../constants';
 import { isTouchDevice, render } from '../render';
 import { Screen, type ScreenPrompts } from '../screen';

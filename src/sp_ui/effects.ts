@@ -1,4 +1,4 @@
-import type { GameEvent } from '../sp_engine';
+import type { GameEvent } from '../engine';
 import { COLORS, CRASH_LINES, H, SLOPE_W } from './constants';
 
 /** Dunes also cover this much sand beyond each edge of the slope, for wide screens. */

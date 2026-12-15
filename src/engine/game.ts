@@ -1,13 +1,5 @@
-import {
-  Game,
-  SLOPE_W,
-  type Controls,
-  type GameOptions,
-  type Profile,
-  type Run,
-  type SkierView,
-  type TickResult,
-} from '../sp_engine';
+import { FixedClock } from './clock';
+import { SLOPE_W } from './constants';
 import {
   PROTOCOL_VERSION,
   isValidRoomCode,
@@ -15,9 +7,13 @@ import {
   sanitizeState,
   type ServerMessage,
   type SkierState,
-} from './protocol';
-import { RemoteSkiers } from './remote';
-import { WebSocketTransport, roomUrl, type ConnectionStatus, type Transport } from './transport';
+} from './net/protocol';
+import { RemoteSkiers } from './net/remote';
+import { WebSocketTransport, roomUrl, type ConnectionStatus, type Transport } from './net/transport';
+import { randomSkierName, sanitizeHat, sanitizeName, type HatColor, type Profile } from './profile';
+import { randomSeed } from './rng';
+import { createRun, distance, step } from './run';
+import type { Controls, GameEvent, Pose, Run } from './types';
 
 /** Ticks between sending our skier's state to the room (60 / 4 = 15 per second). */
 const SEND_EVERY_TICKS = 4;
@@ -27,13 +23,37 @@ const ACTIVE_PEER_TIMEOUT_TICKS = 180;
 
 const DIRS = { down: 0, left: 1, right: 2 } as const;
 
-export interface RoomGameOptions extends GameOptions {
+export interface GameOptions {
+  profile?: Partial<Profile>;
   /** Optional initial room code to join right away. */
   room?: string | null;
   /** WebSocket address of the relay that hosts rooms. */
   relayUrl?: string | null;
   /** Custom transport or factory, e.g. in tests. */
   transport?: Transport | ((room: string) => Transport);
+}
+
+/** A skier to draw on the slope. */
+export interface SkierView {
+  id: string;
+  /** True for the player's own skier. */
+  self: boolean;
+  name: string;
+  hat: HatColor;
+  x: number;
+  y: number;
+  z: number;
+  dir: Pose;
+  crashed: boolean;
+  over: boolean;
+  /** Invulnerability ticks left after a crash; the interface makes the skier flicker. */
+  inv: number;
+}
+
+export interface TickResult {
+  events: GameEvent[];
+  /** How far the camera moved down the slope this tick. */
+  cameraDy: number;
 }
 
 /** Horizontal starting lane for `slot` out of `count` skiers so everyone launches side-by-side. */
@@ -45,23 +65,51 @@ export function startingX(slot: number, count: number): number {
 }
 
 /**
- * Multiplayer engine: extends the singleplayer `Game` with room connections,
- * host-controlled synchronized starts, and dead-reckoned remote skiers.
+ * Game engine session: manages the player's profile, fixed-rate simulation
+ * clock, downhill run, and optional multiplayer room connection with
+ * host-controlled synchronized starts and dead-reckoned remote skiers.
  */
-export class RoomGame extends Game {
+export class Game {
+  run: Run | null = null;
+  /** Called whenever a new run begins. */
+  onRunStart: (() => void) | null = null;
+
+  private ticks = 0;
+  private runs = 0;
+  private readonly defaultName: string;
+  private profileValue: Profile;
+  private readonly clock = new FixedClock();
+
   private roomValue: string | null = null;
   private readonly relayUrl: string | null;
-  private readonly customTransport: RoomGameOptions['transport'];
+  private readonly customTransport: GameOptions['transport'];
   private transport: Transport | null = null;
   private readonly remote = new RemoteSkiers();
   private selfId: string | null = null;
   private hostId: string | null = null;
 
-  constructor(options: RoomGameOptions = {}) {
-    super(options);
+  constructor(options: GameOptions = {}) {
+    this.defaultName = randomSkierName();
+    this.profileValue = {
+      name: sanitizeName(options.profile?.name, this.defaultName),
+      hat: sanitizeHat(options.profile?.hat),
+    };
     this.relayUrl = options.relayUrl ?? null;
     this.customTransport = options.transport;
     if (options.room) this.joinRoom(options.room);
+  }
+
+  get profile(): Profile {
+    return this.profileValue;
+  }
+
+  setProfile(changes: Partial<Profile>) {
+    const p = { ...this.profileValue, ...changes };
+    this.profileValue = {
+      name: sanitizeName(p.name, this.defaultName),
+      hat: sanitizeHat(p.hat),
+    };
+    if (this.transport?.status === 'online') this.transport.send({ t: 'profile', ...this.profileValue });
   }
 
   get room(): string | null {
@@ -116,11 +164,6 @@ export class RoomGame extends Game {
     this.run = null;
   }
 
-  override setProfile(changes: Partial<Profile>) {
-    super.setProfile(changes);
-    if (this.transport?.status === 'online') this.transport.send({ t: 'profile', ...this.profile });
-  }
-
   /** True when another player in the room is still alive and actively skiing the current round. */
   othersStillSkiing(): boolean {
     if (!this.roomValue) return false;
@@ -149,20 +192,65 @@ export class RoomGame extends Game {
     return true;
   }
 
-  override tick(input: Controls): TickResult {
-    const result = super.tick(input);
+  /** Starts a new run from the top of the slope. */
+  start(seed = randomSeed(), startX?: number) {
+    this.run = createRun(seed, startX);
+    this.runs++;
+    this.onRunStart?.();
+  }
+
+  /**
+   * Runs as many fixed ticks as `elapsedMs` of real time calls for, reading the
+   * controls before each one. Calls `onTick` after each tick.
+   */
+  advance(elapsedMs: number, controls: () => Controls, onTick?: (result: TickResult) => void) {
+    for (let n = this.clock.advance(elapsedMs); n > 0; n--) {
+      const result = this.tick(controls());
+      onTick?.(result);
+    }
+  }
+
+  /** Advances the run by one fixed tick. */
+  tick(input: Controls): TickResult {
+    this.ticks++;
+    const run = this.run;
+    let result: TickResult = { events: [], cameraDy: 0 };
+    if (run) {
+      const before = distance(run);
+      const events = step(run, input);
+      result = { events, cameraDy: distance(run) - before };
+    }
     this.remote.update(this.ticks);
-    if (this.run && this.transport?.status === 'online' && this.ticks % SEND_EVERY_TICKS === 0) {
-      this.transport.send({ t: 'state', s: this.snapshot(this.run) });
+    if (run && this.transport?.status === 'online' && this.ticks % SEND_EVERY_TICKS === 0) {
+      this.transport.send({ t: 'state', s: this.snapshot(run) });
     }
     return result;
   }
 
-  override skiers(): SkierView[] {
-    const list = super.skiers();
+  /** Top of the view, in slope coordinates. */
+  camera(): number {
+    return this.run ? distance(this.run) : 0;
+  }
+
+  /** Skiers to draw on the slope (just the local player in solo mode, plus peers in a room). */
+  skiers(): SkierView[] {
     const run = this.run;
-    if (!run) return list;
-    if (this.selfId && list[0]) list[0].id = this.selfId;
+    if (!run) return [];
+    const p = run.player;
+    const list: SkierView[] = [
+      {
+        id: this.selfId ?? 'self',
+        self: true,
+        ...this.profileValue,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        dir: p.dir,
+        crashed: run.crashT > 0,
+        over: run.over,
+        inv: p.inv,
+      },
+    ];
 
     for (const r of this.remote.all.values()) {
       if (!r.state) continue;
@@ -184,9 +272,8 @@ export class RoomGame extends Game {
     return list;
   }
 
-  override close() {
+  close() {
     this.disconnectTransport();
-    super.close();
   }
 
   private disconnectTransport() {
@@ -228,7 +315,7 @@ export class RoomGame extends Game {
         const order = Array.isArray(msg.order) ? msg.order : [];
         const slot = this.selfId ? order.indexOf(this.selfId) : -1;
         const startX = slot >= 0 ? startingX(slot, order.length) : SLOPE_W / 2 - 5;
-        super.start(seed, startX);
+        this.start(seed, startX);
         if (this.transport?.status === 'online' && this.run) {
           this.transport.send({ t: 'state', s: this.snapshot(this.run) });
         }

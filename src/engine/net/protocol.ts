@@ -1,10 +1,10 @@
 /**
- * Messages between the multiplayer engine and the relay. The relay imports this file too.
+ * Messages between the game engine and the relay. The relay imports this file too.
  *
  * The relay coordinates room membership, host ownership and synchronized race
  * starts, and passes skier states between the players in a room.
  */
-import { sanitizeHat, sanitizeName, type HatColor, type Profile } from '../sp_engine/profile';
+import { sanitizeHat, sanitizeName, type HatColor, type Profile } from '../profile';
 
 export const PROTOCOL_VERSION = 4;
 

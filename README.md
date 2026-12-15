@@ -41,15 +41,14 @@ multiplayer. `npm run dev:web` starts the game alone.
 ## How it fits together
 
 ```
-src/sp_engine/     Singleplayer engine. Pure TS (no DOM, React, or networking).
-  game.ts          Game: base session — runs, profiles, clock and local skier.
+src/engine/        Game engine. Pure TS (no DOM or React), works solo and in multiplayer rooms.
+  game.ts          Game: unified session — runs, profiles, clock, rooms, sync starts, and skiers().
   run.ts           The rules for one player's run, advanced one tick at a time.
-  slope.ts         Generates the slope from a seed.
   profile.ts       Player names and Santa hat colours (presets + random generator).
   clock.ts         Turns real time into fixed 60-per-second ticks.
-src/sp_ui/         Singleplayer 2D Canvas UI: drawing, sprites, ski tracks, snow, controls and GameCanvas.
-src/mp_engine/     Multiplayer engine: RoomGame (extends Game), wire protocol, WebSocket transport, remote skiers.
-src/mp_ui/         Multiplayer room UI: room URLs, link sharing, player-count/host prompts and RoomBar.
+  net/             Wire protocol v4, auto-reconnecting WebSocket transport, remote skier smoothing.
+src/sp_ui/         Singleplayer 2D Canvas UI: drawing, sprites, world modules, controls and GameCanvas.
+src/mp_ui/         Multiplayer room UI (optional): room URLs, link sharing, player-count/host prompts and RoomBar.
 worker/            The relay: a Cloudflare Worker with one Durable Object per room.
 ```
 

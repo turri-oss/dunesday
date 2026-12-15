@@ -10,8 +10,8 @@ import {
   sanitizeState,
   type PeerInfo,
   type ServerMessage,
-} from '../../src/mp_engine/protocol';
-import type { HatColor } from '../../src/sp_engine/profile';
+} from '../../src/engine/net/protocol';
+import type { HatColor } from '../../src/engine/profile';
 
 /** Kept on each socket, so host ownership and profiles survive room hibernation. */
 interface Attachment {

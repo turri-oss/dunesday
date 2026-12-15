@@ -1,4 +1,6 @@
-import { SLOPE_W, type HatColor, type Pose } from '../sp_engine';
+import { SLOPE_W } from '../constants';
+import type { HatColor } from '../profile';
+import type { Pose } from '../types';
 import type { SkierState } from './protocol';
 
 const POSES: Pose[] = ['down', 'left', 'right'];
