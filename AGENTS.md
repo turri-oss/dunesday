@@ -31,8 +31,8 @@ src/
       protocol.ts            # Shared client/relay protocol v4, room-code regex, limits, state sanitizers
       transport.ts           # `Transport` interface & auto-reconnecting `WebSocketTransport`
       remote.ts              # `RemoteSkiers` dead-reckoning prediction & smoothing between 15 Hz snapshots
-  sp_ui/                     # Standalone singleplayer 2D Canvas UI (depends on `src/engine/`)
-    index.ts                 # Public singleplayer UI barrel export
+  ui/                        # 2D Canvas UI (depends on `src/engine/`)
+    index.ts                 # Public UI barrel export
     sprites.ts               # Skier, Santa hat (`hatSprite`), and HUD life pixel-art sprites
     screen.ts                # `Screen` phase (`'title' | 'play'`), `dunesdayBest`, `Effects`, and `./world/*/index.ts` loader
     render.ts                # DPR-scaled pixel-art renderer, camera centering, HUD, title & game-over views
@@ -67,8 +67,8 @@ scripts/
 ## Key Domain & Protocol Facts
 
 - **Optional plug-in folders (`import.meta.glob`)**:
-  - `src/sp_ui/world/*/` holds 10 standalone, zero-dependency world modules (`cactus`, `coin`, `flag`, `ramp`, `rock`, `sandworm`, `skull`, `snowfall`, `tracks`, `tumbleweed`); `src/sp_ui/screen.ts` auto-loads `./world/*/index.ts` via a single `import.meta.glob` without naming individual modules, so deleting any subset (or all of `src/sp_ui/world/`) leaves the game fully functional.
-  - `src/App.tsx` loads `./mp_ui/index.ts` (`MultiplayerGame`) via `import.meta.glob` when a multiplayer UI folder is present, falling back to singleplayer `GameCanvas`.
+  - `src/ui/world/*/` holds 10 standalone, zero-dependency world modules (`cactus`, `coin`, `flag`, `ramp`, `rock`, `sandworm`, `skull`, `snowfall`, `tracks`, `tumbleweed`); `src/ui/screen.ts` auto-loads `./world/*/index.ts` via a single `import.meta.glob` without naming individual modules, so deleting any subset (or all of `src/ui/world/`) leaves the game fully functional.
+  - `src/App.tsx` loads `./mp_ui/index.ts` (`MultiplayerGame`) via `import.meta.glob` when a multiplayer UI folder is present, falling back to `GameCanvas`.
 - **Shared seeded slope & host-started rooms**: In `Game` / `worker`, the player who creates/first joins a room is the host (automatically promoted to the next earliest player if the host leaves). Only the host can start a round (`{ t: 'start' }`), causing the relay to broadcast `{ t: 'start', seed, order }` so every player in the room launches simultaneously side-by-side on the same seeded slope without mid-run pop-in. Skiers pass through one another without player-to-player collision.
 - **Room codes & URLs**: Valid room codes match `/^[a-z0-9-]{3,32}$/` (normalized to lowercase). Shareable room links have the canonical form `<origin><pathname>?room=<roomCode>` (excluding local query params like `?name=`).
 - **Santa hats & profiles**: `HATS` defines 7 ordered preset colours (`red`, `green`, `blue`, `gold`, `purple`, `pink`, `black`), defaulting to `red` (`DEFAULT_HAT`), and `randomHatColor()` generates vivid custom `#rrggbb` Santa hat colours (triggered via `R` or tapping/clicking `RANDOM HAT` on the title screen). `Game.setProfile({ hat, name })` updates the local profile and immediately sends `{ t: 'profile', name, hat }` when connected.

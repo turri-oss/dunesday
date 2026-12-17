@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { GameCanvas } from './sp_ui';
+import { GameCanvas } from './ui';
 
 const mpUi = import.meta.glob<{ MultiplayerGame?: ComponentType }>('./mp_ui/index.ts', {
   eager: true,

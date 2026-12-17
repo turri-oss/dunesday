@@ -76,7 +76,7 @@ function loadBest(): number {
 }
 
 /**
- * Singleplayer screen controller: manages the title vs. play phase, best score,
+ * Screen controller: manages the title vs. play phase, best score,
  * visual effects, hat selection, and every world module present under `./world/`.
  */
 export class Screen {

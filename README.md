@@ -47,7 +47,7 @@ src/engine/        Game engine. Pure TS (no DOM or React), works solo and in mul
   profile.ts       Player names and Santa hat colours (presets + random generator).
   clock.ts         Turns real time into fixed 60-per-second ticks.
   net/             Wire protocol v4, auto-reconnecting WebSocket transport, remote skier smoothing.
-src/sp_ui/         Singleplayer 2D Canvas UI: drawing, sprites, world modules, controls and GameCanvas.
+src/ui/            2D Canvas UI: drawing, sprites, world modules, controls and GameCanvas.
 src/mp_ui/         Multiplayer room UI (optional): room URLs, link sharing, player-count/host prompts and RoomBar.
 worker/            The relay: a Cloudflare Worker with one Durable Object per room.
 ```
