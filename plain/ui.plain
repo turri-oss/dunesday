@@ -1,0 +1,79 @@
+---
+description: 2D pixel-art Canvas UI, controls, React app shell, and 10 zero-dependency auto-discovered world plug-in modules.
+base:
+  - engine
+---
+
+***definitions***
+
+- :UiApi: is the public TypeScript surface of the UI and world plug-ins, exactly as [UI interface](resources/interface/ui.d.ts) describes it.
+
+- :SpriteAtlas: is the complete set of pixel-art sprites for the skier, Santa hat, HUD life icon, and world elements, exactly as [sprites](resources/sprites.md) defines them.
+
+- :VisualEffects: of :UiApi: manages the desert colour palette, particle bursts, scrolling dune shading streaks, and timed centre-screen announcements.
+
+- :WorldPlugin: of :UiApi: is a self-contained, zero-dependency world element module auto-discovered from `src/ui/world/*/index.ts` that can spawn, interact with skiers, and draw ground, depth-sorted scene, or overlay layers.
+
+- :ScreenController: of :UiApi: manages the `'title'` and `'play'` phases, persisted best score, hat customization, :VisualEffects:, and all discovered :WorldPlugin: instances on top of :GameSession:.
+
+- :SlopeRenderer: of :UiApi: draws the DPR-scaled pixel-art desert background, title screen, depth-sorted slope scene, HUD, and game-over overlay onto a 2D canvas.
+
+- :InputControls: of :UiApi: tracks keyboard, mouse, and touch steering/jump input for a target element.
+
+- :AnimationLoop: of :UiApi: runs a `requestAnimationFrame` callback while mounted.
+
+- :GameStage: of :UiApi: is the full-viewport React canvas component wiring :ScreenController:, :InputControls:, :AnimationLoop:, :SlopeRenderer:, and the game-over webinar card overlay.
+
+***implementation reqs***
+
+- :Implementation: is written in strict TypeScript 7 with React 19 and Vite 8 (`src/ui/`, `src/ui/world/*/`, `src/main.tsx`, `src/App.tsx`), using exact visual parameters, palettes, copy, and world formulas from the [UI annex](resources/annex/ui.md).
+
+- :ScreenController: auto-discovers world modules via a single `import.meta.glob` over `./world/*/index.ts` without naming individual modules, so deleting any subset of `src/ui/world/` leaves the game functional.
+
+- :UnitTests: are written with Vitest (`jsdom` environment), colocated as `src/**/*.test.ts` and `src/**/*.test.tsx` with explicit Vitest imports, and run with `npx vitest run` alongside `npx tsc -b`.
+
+***functional specs***
+
+# visual-effects-and-sprites
+:VisualEffects: and :SpriteAtlas: provide pixel-art sprites, scrolling dune streaks, particle bursts, and timed announcements in reaction to :GameEvent: items.
+- Starting a run resets particles and dunes and announces `DOOM DESCENDS!`.
+- Jumps, landings, ramp launches, and crashes trigger their configured particle bursts and announcement banners.
+
+# screen-controller
+:ScreenController: coordinates the `'title'` and `'play'` phases, persisted best score, Santa hat customization, and :WorldPlugin: lifecycles around :GameSession:.
+- Starting a run resets :VisualEffects: and all :WorldPlugin: instances, clears hidden skiers, and enters `'play'`.
+- On the title screen, tapping the skier or `RANDOM HAT` button or pressing `R` assigns a random :HatColor:, pressing Left/Right cycles preset hats, and tapping elsewhere or pressing `Space`/`Enter` starts a run.
+- During play, each tick updates ambient and active :WorldPlugin: elements, resolves score, ramp launch, crash, devour, burst, and announcement outcomes against local and peer skiers, records grounded ski tracks, and persists new high scores.
+
+# canvas-renderer
+:SlopeRenderer: renders the DPR-scaled pixel-art game at sharp text resolution with blocky sprites from :SpriteAtlas:.
+- The background fills desert sand with scrolling two-row dune streaks and shades out-of-bounds sand during play.
+- The title screen displays the sun, `DUNESDAY` title, subtitle, 2x skier with live Santa hat preview, `RANDOM HAT` swatch button, touch or desktop control hints, blinking start prompt, and best score footer.
+- During play, ground layers draw first, followed by depth-sorted world drawables and visible skiers (with invulnerability flicker, crash poses with knocked-off hats, and remote skier nameplates), particles, overlays, the top HUD (score, distance in metres, life icons, and announcement banner), and the game-over overlay when the run ends.
+
+# controls-and-game-canvas
+:InputControls:, :AnimationLoop:, and :GameStage: mount the full-viewport game canvas in the React app shell and wire keyboard, mouse, and touch input.
+- Keyboard arrows and `A`/`D` steer, `Space` jumps, `Space`/`Enter` starts or retries, and non-repeat keys forward to :ScreenController: while ignoring typing inputs.
+- Touching the left or right half of the canvas steers, double-tapping jumps, and mouse/touch presses forward normalized game coordinates.
+- When a run ends, :GameStage: displays the clickable webinar invite card over the canvas without propagating pointer or touch events to the canvas and blurs on click.
+
+# world-hazards
+Four standalone :WorldPlugin: modules (`cactus`, `rock`, `skull`, `tumbleweed`) spawn deterministic seeded desert hazards ahead of the camera and crash grounded skiers on contact.
+- Cacti and rocks are stationary hazards; skulls shatter and vanish on impact; tumbleweeds roll sideways with vertical bounce, ricocheting off slope edges, and shatter on impact.
+- Airborne skiers above the clearance height soar safely over these hazards.
+
+# world-pickups-and-ramps
+Three standalone :WorldPlugin: modules (`coin`, `flag`, `ramp`) spawn deterministic seeded pickups and launch ramps on the slope.
+- Bobbing gold coins award 50 points with a gold particle burst on collection.
+- Latverian banner flags award 200 points and announce `GLORY TO LATVERIA!`.
+- Wooden launch ramps catapult grounded skiers high into the air based on current speed and announce `AIR DOOM!`.
+
+# world-sandworms
+The standalone `sandworm` :WorldPlugin: spawns deterministic seeded sandworms that rumble with wormsign before erupting and submerging.
+- Erupting sandworms burst sand particles, animate alternating jaw frames above an anchored sand collar, and devour any local skier or downed peer overlapping their jaws below the clearance height.
+- Devouring the local skier hides them, ends all remaining lives, halts speed, bursts red and green particles, and announces a sandworm defeat line.
+
+# world-atmosphere
+Two standalone :WorldPlugin: modules (`snowfall`, `tracks`) add desert atmosphere to the slope.
+- `snowfall` renders drifting snowflakes with subtle drop shadows across the viewport during both title and play phases.
+- `tracks` carves fading dual sand grooves with displaced-sand edges behind every grounded skier and lifts cleanly when a skier jumps, crashes, or is hidden.

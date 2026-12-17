@@ -1,0 +1,100 @@
+---
+description: Pure TypeScript downhill skiing simulation, player profiles, multiplayer room engine, and Cloudflare Worker relay.
+exported_concepts:
+  - ":EngineApi:"
+  - ":SlopeConfig:"
+  - ":SeededRng:"
+  - ":FixedClock:"
+  - ":HatColor:"
+  - ":SkierProfile:"
+  - ":Controls:"
+  - ":Skier:"
+  - ":DownhillRun:"
+  - ":GameEvent:"
+  - ":SkierView:"
+  - ":TickResult:"
+  - ":GameSession:"
+---
+
+***definitions***
+
+- :EngineApi: is the public TypeScript surface of the engine and relay, exactly as [engine interface](resources/interface/engine.d.ts) describes it.
+
+- :SlopeConfig: of :EngineApi: provides the fixed slope width, viewport height, camera vertical offset, starting lives, and 60 Hz simulation tick rate.
+
+- :SeededRng: of :EngineApi: provides deterministic pseudo-random generation, seed mixing, string hashing, and random seed creation so players sharing a seed ski the same slope.
+
+- :FixedClock: of :EngineApi: converts elapsed real milliseconds into whole fixed simulation ticks, clamping long pauses to prevent fast-forwarding.
+
+- :HatColor: of :EngineApi: is a Santa hat colour, either one of 7 ordered presets (`red`, `green`, `blue`, `gold`, `purple`, `pink`, `black`) or a custom 6-digit hex colour.
+
+- :SkierProfile: of :EngineApi: holds a player's sanitized display name and :HatColor:.
+
+- :Controls: of :EngineApi: represents one tick's steering (`left`, `right`) and `jump` input flags.
+
+- :Skier: of :EngineApi: represents a skier's slope position, horizontal velocity, jump height and vertical velocity, facing pose (`down`, `left`, `right`), and post-crash invulnerability ticks.
+
+- :DownhillRun: of :EngineApi: holds the full state of one downhill run: slope seed, tick count, :Skier:, downhill speed, crash recovery timer, remaining lives, score, game-over flag, and jump-held latch.
+
+- :GameEvent: of :EngineApi: is an observable simulation event emitted during a tick: `jump`, `land`, `crash`, or `over`.
+
+- :WireProtocol: of :EngineApi: defines protocol v4 client and server messages, room-code validation, byte and rate limits, close codes, and untrusted state/profile sanitizers.
+
+- :RoomTransport: of :EngineApi: abstracts the room connection and provides an auto-reconnecting WebSocket client.
+
+- :RemoteSkierTracker: of :EngineApi: tracks peer skiers in a room and dead-reckons their positions smoothly between 15 Hz snapshots.
+
+- :SkierView: of :EngineApi: is a render-ready snapshot of a local or remote skier on the slope.
+
+- :TickResult: of :EngineApi: pairs a tick's :GameEvent: list with the vertical camera delta.
+
+- :GameSession: of :EngineApi: manages the player's :SkierProfile:, :FixedClock:, active :DownhillRun:, and optional multiplayer room connection.
+
+- :RelayWorker: of :EngineApi: is the Cloudflare Worker HTTP/WebSocket entry point routing `/rooms/:code` requests to room instances.
+
+- :RoomRelay: of :EngineApi: is the hibernating Cloudflare Durable Object managing room membership, host ownership, synchronized starts, and state relay.
+
+***implementation reqs***
+
+- :Implementation: is written in strict TypeScript 7 (`src/engine/` with no DOM or React dependencies, and `worker/src/` on Cloudflare Workers Durable Objects), with exact constants, formulas, and protocol limits from the [engine annex](resources/annex/engine.md).
+
+- :UnitTests: are written with Vitest (`jsdom` environment), colocated as `src/**/*.test.ts` with explicit Vitest imports, and run with `npx vitest run` alongside `npx tsc -b`.
+
+***functional specs***
+
+# simulation-primitives
+:SlopeConfig:, :SeededRng:, and :FixedClock: provide deterministic slope geometry, seeded randomness, and fixed 60 Hz simulation stepping.
+- :SeededRng: produces identical sequences for identical seeds and hashes room codes into 32-bit seeds.
+- :FixedClock: clamps elapsed stalls before converting milliseconds into whole ticks and preserves leftover fractional milliseconds across calls.
+
+# skier-profiles
+:SkierProfile: and :HatColor: manage player names and Santa hat colours with preset cycling and random vivid custom colours.
+- Preset hats default to `red` and cycle forward or backward through all 7 presets; custom hex colours resolve to lowercase `#rrggbb` and fall back to `red` when invalid.
+- Display names are uppercased, stripped to letters, digits, spaces, and dashes, trimmed, and capped at 10 characters, falling back to a default name when empty.
+
+# downhill-run-physics
+:DownhillRun: advances one player's downhill run each tick from :Controls:, emitting :GameEvent: items for jumps, landings, and run completion.
+- Steering accelerates horizontally with damping, clamps the skier within slope bounds, updates facing pose, and gradually increases downhill speed with distance travelled.
+- Pressing jump while grounded (after releasing from any prior hold) launches the skier upward under gravity, doubling score accumulation while airborne and emitting `jump` and `land` events.
+- During crash recovery, the skier decelerates until the timer expires, either ending the run with an `over` event when out of lives or granting temporary invulnerability and resuming base speed.
+
+# wire-protocol-and-transport
+:WireProtocol: validates room codes and sanitizes incoming skier profiles and states, while :RoomTransport: maintains a WebSocket connection to a room.
+- Room codes must be 3 to 32 lowercase alphanumeric or hyphen characters.
+- :RoomTransport: connects to `<relayUrl>/rooms/<roomCode>`, transitions to `online` on `welcome`, stops reconnecting with `outdated` on protocol-mismatch close, and reconnects with exponential backoff on unexpected drops.
+
+# remote-skier-prediction
+:RemoteSkierTracker: predicts each peer's position between state snapshots using steering decay and downhill speed, smoothing toward the predicted target each tick.
+- Predictions cap extrapolation age and snap immediately on a new run or large vertical jump instead of easing across the slope.
+
+# game-session-and-rooms
+:GameSession: coordinates solo runs and host-controlled multiplayer rooms over :RoomTransport:.
+- Joining a valid room connects, sends `hello` with protocol v4 and the local :SkierProfile:, tracks peers and host ownership, and returns to solo mode when leaving.
+- Updating :SkierProfile: immediately broadcasts a `profile` update when online.
+- Only the connected room host can request a synchronized start, and only when no local run is active and no peer is still actively skiing the current round; on `start`, all players launch side-by-side on the shared seed.
+- Each fixed tick steps the local :DownhillRun:, updates :RemoteSkierTracker:, broadcasts local state every 4 ticks when online, and exposes render-ready :SkierView: entries for the active run.
+
+# multiplayer-room-relay
+:RelayWorker: and :RoomRelay: host WebSocket rooms on Cloudflare Durable Objects with hibernation support.
+- :RelayWorker: answers `GET /` with `Dunesday relay`, validates `/rooms/:code`, requires WebSocket upgrade (`426` otherwise) and an allowed `Origin` (`403` otherwise), and routes to the room's Durable Object.
+- :RoomRelay: enforces message byte and per-second rate limits, validates protocol version on `hello`, assigns host to the first player, promotes the earliest remaining player if the host leaves, broadcasts `start` with a random seed and join order when requested by the host, and relays sanitized `profile` and `state` updates to peers.

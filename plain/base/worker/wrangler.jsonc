@@ -1,0 +1,18 @@
+// The Dunesday relay: a Cloudflare Worker with one Durable Object per room.
+// No account ID here on purpose: CI passes CLOUDFLARE_ACCOUNT_ID, and a fork
+// deploys to its own account.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "dunesday-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "vars": {
+    // Pages that may connect, comma-separated. `npm run dev` adds localhost.
+    "ALLOWED_ORIGINS": "https://turri-oss.github.io"
+  },
+  "observability": { "enabled": true }
+}
