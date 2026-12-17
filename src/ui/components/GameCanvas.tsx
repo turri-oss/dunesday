@@ -8,7 +8,7 @@ import { useControls } from '../hooks/useControls';
 import './GameCanvas.css';
 
 export interface GameCanvasProps {
-  /** Optional externally managed `Screen` (e.g. from the multiplayer wrapper); defaults to a standalone solo `Screen`. */
+  /** Optional externally managed `Screen`; defaults to a standalone `Screen`. */
   screen?: Screen;
   /** Optional title & game-over prompt overrides. */
   prompts?: (screen: Screen, touch: boolean) => ScreenPrompts | undefined;

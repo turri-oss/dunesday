@@ -18,7 +18,7 @@ package.json                 # Scripts & dependencies for web app, Vitest, and W
 tsconfig.json                # TypeScript config for `src/` and `vite.config.ts`
 vite.config.ts               # Vite config (`base: './'`, `@vitejs/plugin-react`)
 src/
-  main.tsx, App.tsx, index.css, vite-env.d.ts  # React root (mounts optional `./mp_ui` if present, else `GameCanvas`)
+  main.tsx, App.tsx, index.css, vite-env.d.ts  # React root mounting `GameCanvas`
   engine/                    # Pure TS game & multiplayer room engine (no DOM or React)
     index.ts                 # Public engine barrel export
     game.ts                  # Unified `Game`: runs, profiles, fixed clock, multiplayer rooms, sync start, `skiers()`
@@ -66,9 +66,7 @@ scripts/
 
 ## Key Domain & Protocol Facts
 
-- **Optional plug-in folders (`import.meta.glob`)**:
-  - `src/ui/world/*/` holds 10 standalone, zero-dependency world modules (`cactus`, `coin`, `flag`, `ramp`, `rock`, `sandworm`, `skull`, `snowfall`, `tracks`, `tumbleweed`); `src/ui/screen.ts` auto-loads `./world/*/index.ts` via a single `import.meta.glob` without naming individual modules, so deleting any subset (or all of `src/ui/world/`) leaves the game fully functional.
-  - `src/App.tsx` loads `./mp_ui/index.ts` (`MultiplayerGame`) via `import.meta.glob` when a multiplayer UI folder is present, falling back to `GameCanvas`.
+- **World plug-in modules (`import.meta.glob`)**: `src/ui/world/*/` holds 10 standalone, zero-dependency world modules (`cactus`, `coin`, `flag`, `ramp`, `rock`, `sandworm`, `skull`, `snowfall`, `tracks`, `tumbleweed`); `src/ui/screen.ts` auto-loads `./world/*/index.ts` via a single `import.meta.glob` without naming individual modules, so deleting any subset (or all of `src/ui/world/`) leaves the game fully functional.
 - **Shared seeded slope & host-started rooms**: In `Game` / `worker`, the player who creates/first joins a room is the host (automatically promoted to the next earliest player if the host leaves). Only the host can start a round (`{ t: 'start' }`), causing the relay to broadcast `{ t: 'start', seed, order }` so every player in the room launches simultaneously side-by-side on the same seeded slope without mid-run pop-in. Skiers pass through one another without player-to-player collision.
 - **Room codes & URLs**: Valid room codes match `/^[a-z0-9-]{3,32}$/` (normalized to lowercase). Shareable room links have the canonical form `<origin><pathname>?room=<roomCode>` (excluding local query params like `?name=`).
 - **Santa hats & profiles**: `HATS` defines 7 ordered preset colours (`red`, `green`, `blue`, `gold`, `purple`, `pink`, `black`), defaulting to `red` (`DEFAULT_HAT`), and `randomHatColor()` generates vivid custom `#rrggbb` Santa hat colours (triggered via `R` or tapping/clicking `RANDOM HAT` on the title screen). `Game.setProfile({ hat, name })` updates the local profile and immediately sends `{ t: 'profile', name, hat }` when connected.

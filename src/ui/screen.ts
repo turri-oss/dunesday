@@ -11,7 +11,7 @@ export interface PromptLine {
   size?: number;
 }
 
-/** Optional title and game-over text overrides (used e.g. by multiplayer UI). */
+/** Optional title and game-over text overrides. */
 export interface ScreenPrompts {
   subtitle?: PromptLine;
   startPrompt?: PromptLine;
