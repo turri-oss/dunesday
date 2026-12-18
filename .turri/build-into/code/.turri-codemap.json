@@ -1,0 +1,135 @@
+{
+  "engine:downhill-run-physics": {
+    "src/engine/index.ts": "Added public barrel export for src/engine/.",
+    "src/engine/run.test.ts": "Added unit tests for steering, jumping, scoring, and crash recovery.",
+    "src/engine/run.ts": "Added BASE_SPEED, createRun, distance, and step for downhill run physics.",
+    "src/engine/types.ts": "Added Pose, Controls, Skier, Run, and GameEvent types.",
+    "tsconfig.tsbuildinfo": ""
+  },
+  "engine:game-session-and-rooms": {
+    "src/engine/game.test.ts": "Added unit tests for Game solo/multiplayer lifecycle and startingX.",
+    "src/engine/game.ts": "Added startingX and Game session coordinating solo runs and multiplayer rooms.",
+    "src/engine/index.ts": "Added public barrel export for src/engine/.",
+    "tsconfig.tsbuildinfo": ""
+  },
+  "engine:multiplayer-room-relay": {
+    "tsconfig.tsbuildinfo": ""
+  },
+  "engine:remote-skier-prediction": {
+    "src/engine/index.ts": "Added public barrel export for src/engine/.",
+    "src/engine/net/remote.test.ts": "Added unit tests for RemoteSkiers prediction, capping, and snapping.",
+    "src/engine/net/remote.ts": "Added RemoteSkiers dead-reckoning prediction and smoothing.",
+    "tsconfig.tsbuildinfo": ""
+  },
+  "engine:simulation-primitives": {
+    "src/engine/clock.ts": "Added FixedClock with clamped 60 Hz tick accumulation.",
+    "src/engine/constants.ts": "Added SLOPE_W, H, PLAYER_SCREEN_Y, START_LIVES, TICK_RATE, and TICK_MS constants.",
+    "src/engine/index.ts": "Added public barrel export for src/engine/.",
+    "src/engine/primitives.test.ts": "Added unit tests for constants, PRNG/hashing, and FixedClock.",
+    "src/engine/rng.ts": "Added rng (mulberry32), mix, hashString (FNV-1a), and randomSeed.",
+    "tsconfig.tsbuildinfo": ""
+  },
+  "engine:skier-profiles": {
+    "src/engine/index.ts": "Added public barrel export for src/engine/.",
+    "src/engine/profile.test.ts": "Added unit tests for hat colours and skier name sanitization.",
+    "src/engine/profile.ts": "Added HATS, HAT_COLORS, DEFAULT_HAT, DEFAULT_NAME, MAX_NAME_LENGTH, isHatColor, sanitizeHat, hatHex, randomHatColor, randomSkierName, sanitizeName, and nextHat.",
+    "tsconfig.tsbuildinfo": ""
+  },
+  "engine:wire-protocol-and-transport": {
+    "src/engine/index.ts": "Added public barrel export for src/engine/.",
+    "src/engine/net/protocol.test.ts": "Added unit tests for room codes, state/profile sanitizers, and WebSocketTransport.",
+    "src/engine/net/protocol.ts": "Added protocol v4 constants, isValidRoomCode, message/state types, sanitizeState, and sanitizeProfile.",
+    "src/engine/net/transport.ts": "Added Transport interface, roomUrl, and auto-reconnecting WebSocketTransport.",
+    "tsconfig.tsbuildinfo": ""
+  },
+  "ui:canvas-renderer": {
+    "src/ui/index.ts": "Added public barrel export for src/ui/.",
+    "src/ui/render.test.ts": "Added unit tests for canvas renderer.",
+    "src/ui/render.ts": "Added DPR-scaled render function and isTouchDevice helper.",
+    "src/ui/sprites.ts": "Added sprites atlas, HAT_OFFSET_Y, and cached hatSprite generator.",
+    "tsconfig.tsbuildinfo": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-shm": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-wal": ""
+  },
+  "ui:controls-and-game-canvas": {
+    "src/App.tsx": "Added root App component mounting GameCanvas.",
+    "src/index.css": "Added full-viewport base styles.",
+    "src/main.tsx": "Added React 19 entry point mounting App.",
+    "src/ui/components/GameCanvas.css": "Added GameCanvas and game-over webinar card styles.",
+    "src/ui/components/GameCanvas.test.tsx": "Added unit tests for GameCanvas component.",
+    "src/ui/components/GameCanvas.tsx": "Added GameCanvas component with ResizeObserver and game-over webinar card.",
+    "src/ui/constants.ts": "Added BEST_SCORE_KEY, WEBINAR_URL, COLORS, and CRASH_LINES.",
+    "src/ui/hooks/useAnimationFrame.ts": "Added useAnimationFrame hook.",
+    "src/ui/hooks/useControls.ts": "Added useControls hook for keyboard, mouse, and touch input.",
+    "src/ui/index.ts": "Added public barrel export for src/ui/.",
+    "src/vite-env.d.ts": "Added Vite client type reference for import.meta.glob and CSS imports.",
+    "tsconfig.tsbuildinfo": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-shm": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-wal": ""
+  },
+  "ui:multiplayer-rooms-ui": {
+    "src/App.tsx": "Mounted MultiplayerLobby in the root App component.",
+    "src/ui/components/MultiplayerLobby.css": "Added styles for the multiplayer lobby overlay bar and buttons.",
+    "src/ui/components/MultiplayerLobby.test.tsx": "Added unit tests for canonicalRoomUrl, generateRoomCode, solo/room lifecycle, ?room= auto-join, clipboard copy, and event propagation/blurring.",
+    "src/ui/components/MultiplayerLobby.tsx": "Added MultiplayerLobby component, canonicalRoomUrl, and generateRoomCode for creating, auto-joining via ?room=, sharing, and leaving multiplayer rooms with host-gated synchronized starts.",
+    "src/ui/index.ts": "Exported MultiplayerLobby, canonicalRoomUrl, generateRoomCode, and MultiplayerLobbyProps from src/ui/."
+  },
+  "ui:player-username-input": {
+    "src/ui/components/MultiplayerLobby.css": "Added .lobby-name-input styles for the username text input in the lobby overlay.",
+    "src/ui/components/MultiplayerLobby.test.tsx": "Added unit tests for ?name= initialization, username sanitization and localStorage persistence, and event propagation stopping / Enter-to-blur.",
+    "src/ui/components/MultiplayerLobby.tsx": "Added readInitialName, handleNameChange, and the username text input in MultiplayerLobby with sanitization, localStorage persistence, ?name= initialization, event propagation stopping, and Enter-to-blur."
+  },
+  "ui:screen-controller": {
+    "src/ui/index.ts": "Added public barrel export for src/ui/.",
+    "src/ui/screen.test.ts": "Added unit tests for Screen controller.",
+    "src/ui/screen.ts": "Added Screen controller with auto-discovered world plug-ins, best score persistence, hat controls, and frame stepping.",
+    "src/vite-env.d.ts": "Added Vite client type reference for import.meta.glob and CSS imports.",
+    "tsconfig.tsbuildinfo": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-shm": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-wal": ""
+  },
+  "ui:visual-effects-and-sprites": {
+    "src/ui/constants.ts": "Added BEST_SCORE_KEY, WEBINAR_URL, COLORS, and CRASH_LINES.",
+    "src/ui/effects.test.ts": "Added unit tests for Effects and sprite atlas.",
+    "src/ui/effects.ts": "Added Effects class managing dunes, particles, and timed announcements.",
+    "src/ui/index.ts": "Added public barrel export for src/ui/.",
+    "src/ui/sprites.ts": "Added sprites atlas, HAT_OFFSET_Y, and cached hatSprite generator.",
+    "tsconfig.tsbuildinfo": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-shm": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-wal": ""
+  },
+  "ui:world-atmosphere": {
+    "src/ui/world/snowfall/index.ts": "Added drifting desert snowfall overlay world plug-in.",
+    "src/ui/world/tracks/index.ts": "Added carved dual sand ski tracks world plug-in.",
+    "src/ui/world/world.test.ts": "Added unit tests for all 10 world plug-in modules.",
+    "tsconfig.tsbuildinfo": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-shm": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-wal": ""
+  },
+  "ui:world-hazards": {
+    "src/ui/world/cactus/index.ts": "Added stationary cactus hazard world plug-in.",
+    "src/ui/world/rock/index.ts": "Added stationary rock hazard world plug-in.",
+    "src/ui/world/skull/index.ts": "Added shattering skull hazard world plug-in.",
+    "src/ui/world/tumbleweed/index.ts": "Added rolling, bouncing tumbleweed hazard world plug-in.",
+    "src/ui/world/world.test.ts": "Added unit tests for all 10 world plug-in modules.",
+    "tsconfig.tsbuildinfo": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-shm": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-wal": ""
+  },
+  "ui:world-pickups-and-ramps": {
+    "src/ui/world/coin/index.ts": "Added bobbing gold coin pickup world plug-in.",
+    "src/ui/world/flag/index.ts": "Added Latverian banner flag pickup world plug-in.",
+    "src/ui/world/ramp/index.ts": "Added wooden launch ramp world plug-in.",
+    "src/ui/world/world.test.ts": "Added unit tests for all 10 world plug-in modules.",
+    "tsconfig.tsbuildinfo": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-shm": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-wal": ""
+  },
+  "ui:world-sandworms": {
+    "src/ui/world/sandworm/index.ts": "Added rumbling wormsign and erupting sandworm world plug-in.",
+    "src/ui/world/world.test.ts": "Added unit tests for all 10 world plug-in modules.",
+    "tsconfig.tsbuildinfo": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-shm": "",
+    "worker/.wrangler/state/v3/observability/miniflare-wobs-trace-store/a590acd76969f996ec6e4b599c3c09f58c283a76f2d61392b5d3046caf557602.sqlite-wal": ""
+  }
+}
