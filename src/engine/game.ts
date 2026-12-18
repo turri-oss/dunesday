@@ -1,42 +1,35 @@
+/**
+ * Unified solo and multiplayer Game session: manages skier profile, fixed
+ * 60 Hz clock, active downhill run, room transport, and render-ready skier views.
+ * Functional specs: engine:game-session-and-rooms
+ */
+
 import { FixedClock } from './clock';
-import { SLOPE_W } from './constants';
+import { PLAYER_SCREEN_Y, SLOPE_W } from './constants';
 import {
   PROTOCOL_VERSION,
   isValidRoomCode,
-  sanitizeProfile,
-  sanitizeState,
-  type ServerMessage,
   type SkierState,
 } from './net/protocol';
 import { RemoteSkiers } from './net/remote';
 import { WebSocketTransport, roomUrl, type ConnectionStatus, type Transport } from './net/transport';
-import { randomSkierName, sanitizeHat, sanitizeName, type HatColor, type Profile } from './profile';
+import { DEFAULT_HAT, DEFAULT_NAME, sanitizeHat, sanitizeName, type HatColor, type Profile } from './profile';
 import { randomSeed } from './rng';
-import { createRun, distance, step } from './run';
+import { createRun, step } from './run';
 import type { Controls, GameEvent, Pose, Run } from './types';
 
-/** Ticks between sending our skier's state to the room (60 / 4 = 15 per second). */
 const SEND_EVERY_TICKS = 4;
-
-/** Ticks without a state update before a remote skier is treated as inactive (3s at 60 Hz). */
 const ACTIVE_PEER_TIMEOUT_TICKS = 180;
-
-const DIRS = { down: 0, left: 1, right: 2 } as const;
 
 export interface GameOptions {
   profile?: Partial<Profile>;
-  /** Optional initial room code to join right away. */
   room?: string | null;
-  /** WebSocket address of the relay that hosts rooms. */
   relayUrl?: string | null;
-  /** Custom transport or factory, e.g. in tests. */
   transport?: Transport | ((room: string) => Transport);
 }
 
-/** A skier to draw on the slope. */
 export interface SkierView {
   id: string;
-  /** True for the player's own skier. */
   self: boolean;
   name: string;
   hat: HatColor;
@@ -46,17 +39,15 @@ export interface SkierView {
   dir: Pose;
   crashed: boolean;
   over: boolean;
-  /** Invulnerability ticks left after a crash; the interface makes the skier flicker. */
   inv: number;
 }
 
 export interface TickResult {
   events: GameEvent[];
-  /** How far the camera moved down the slope this tick. */
   cameraDy: number;
 }
 
-/** Horizontal starting lane for `slot` out of `count` skiers so everyone launches side-by-side. */
+/** engine:game-session-and-rooms - computes side-by-side starting X for room slot. */
 export function startingX(slot: number, count: number): number {
   if (count <= 1) return SLOPE_W / 2 - 5;
   const gap = Math.min(18, 240 / count);
@@ -64,197 +55,246 @@ export function startingX(slot: number, count: number): number {
   return Math.max(24, Math.min(SLOPE_W - 35, SLOPE_W / 2 - 5 + offset));
 }
 
-/**
- * Game engine session: manages the player's profile, fixed-rate simulation
- * clock, downhill run, and optional multiplayer room connection with
- * host-controlled synchronized starts and dead-reckoned remote skiers.
- */
+/** engine:game-session-and-rooms - unified solo and multiplayer game session. */
 export class Game {
   run: Run | null = null;
-  /** Called whenever a new run begins. */
   onRunStart: (() => void) | null = null;
 
-  private ticks = 0;
-  private runs = 0;
-  private readonly defaultName: string;
-  private profileValue: Profile;
-  private readonly clock = new FixedClock();
-
-  private roomValue: string | null = null;
+  private _profile: Profile;
+  private _room: string | null = null;
   private readonly relayUrl: string | null;
-  private readonly customTransport: GameOptions['transport'];
+  private readonly transportFactory?: Transport | ((room: string) => Transport);
   private transport: Transport | null = null;
-  private readonly remote = new RemoteSkiers();
   private selfId: string | null = null;
   private hostId: string | null = null;
+  private readonly remotes = new RemoteSkiers();
+  private readonly clock = new FixedClock();
+  private clockTicks = 0;
+  private runCount = 0;
 
   constructor(options: GameOptions = {}) {
-    this.defaultName = randomSkierName();
-    this.profileValue = {
-      name: sanitizeName(options.profile?.name, this.defaultName),
-      hat: sanitizeHat(options.profile?.hat),
+    this._profile = {
+      name: sanitizeName(options.profile?.name, DEFAULT_NAME),
+      hat: sanitizeHat(options.profile?.hat ?? DEFAULT_HAT),
     };
     this.relayUrl = options.relayUrl ?? null;
-    this.customTransport = options.transport;
-    if (options.room) this.joinRoom(options.room);
+    this.transportFactory = options.transport;
+    if (options.room) {
+      this.joinRoom(options.room);
+    }
   }
 
   get profile(): Profile {
-    return this.profileValue;
+    return { ...this._profile };
   }
 
-  setProfile(changes: Partial<Profile>) {
-    const p = { ...this.profileValue, ...changes };
-    this.profileValue = {
-      name: sanitizeName(p.name, this.defaultName),
-      hat: sanitizeHat(p.hat),
-    };
-    if (this.transport?.status === 'online') this.transport.send({ t: 'profile', ...this.profileValue });
+  /** engine:game-session-and-rooms - updates profile and broadcasts when online. */
+  setProfile(changes: Partial<Profile>): void {
+    if (changes.name !== undefined) {
+      this._profile.name = sanitizeName(changes.name, this._profile.name);
+    }
+    if (changes.hat !== undefined) {
+      this._profile.hat = sanitizeHat(changes.hat);
+    }
+    if (this.transport?.status === 'online') {
+      this.transport.send({
+        t: 'profile',
+        name: this._profile.name,
+        hat: this._profile.hat,
+      });
+    }
   }
 
   get room(): string | null {
-    return this.roomValue;
+    return this._room;
   }
 
-  /** 'solo' when not in a room, 'offline' when no relay is configured. */
   get connection(): ConnectionStatus | 'solo' | 'offline' {
-    if (!this.roomValue) return 'solo';
-    return this.transport?.status ?? 'offline';
+    if (!this._room) return 'solo';
+    if (!this.transport) return 'offline';
+    return this.transport.status;
   }
 
-  /** True when in a room and this player is the room's host. */
   get isHost(): boolean {
-    return this.roomValue !== null && this.selfId !== null && this.selfId === this.hostId;
+    return this.selfId !== null && this.selfId === this.hostId;
   }
 
-  /** Number of players currently in the room (0 when in solo mode). */
   get playerCount(): number {
-    return this.roomValue ? 1 + this.remote.all.size : 0;
+    return this._room ? 1 + this.remotes.all.size : 1;
   }
 
-  /** Joins (or switches to) a multiplayer room and enters its lobby. */
+  /** engine:game-session-and-rooms - joins a valid room and connects transport. */
   joinRoom(code: string): boolean {
-    const clean = code.trim().toLowerCase();
-    if (!isValidRoomCode(clean)) return false;
-    this.disconnectTransport();
-    this.roomValue = clean;
-    this.run = null;
+    const normalized = code.trim().toLowerCase();
+    if (!isValidRoomCode(normalized)) return false;
 
-    if (this.customTransport) {
-      this.transport = typeof this.customTransport === 'function' ? this.customTransport(clean) : this.customTransport;
-    } else if (this.relayUrl) {
-      this.transport = new WebSocketTransport(roomUrl(this.relayUrl, clean));
-    }
+    this.leaveRoom();
+    this._room = normalized;
 
-    if (this.transport) {
-      const t = this.transport;
-      t.listen({
-        onOpen: () => t.send({ t: 'hello', v: PROTOCOL_VERSION, ...this.profile }),
-        onMessage: (msg) => this.receive(msg),
-        onDrop: () => this.clearRoomState(),
-      });
-    }
+    const transport =
+      typeof this.transportFactory === 'function'
+        ? this.transportFactory(normalized)
+        : this.transportFactory
+          ? this.transportFactory
+          : this.relayUrl
+            ? new WebSocketTransport(roomUrl(this.relayUrl, normalized))
+            : null;
+
+    if (!transport) return true;
+    this.transport = transport;
+
+    transport.listen({
+      onOpen: () => {
+        transport.send({
+          t: 'hello',
+          v: PROTOCOL_VERSION,
+          name: this._profile.name,
+          hat: this._profile.hat,
+        });
+      },
+      onMessage: (msg) => {
+        switch (msg.t) {
+          case 'welcome':
+            this.selfId = msg.id;
+            this.hostId = msg.hostId;
+            this.remotes.clear();
+            for (const p of msg.peers) {
+              this.remotes.add(p.id, p.name, p.hat);
+            }
+            break;
+          case 'join':
+            this.remotes.add(msg.id, msg.name, msg.hat);
+            break;
+          case 'profile':
+            this.remotes.setProfile(msg.id, msg.name, msg.hat);
+            break;
+          case 'host':
+            this.hostId = msg.hostId;
+            break;
+          case 'leave':
+            this.remotes.remove(msg.id);
+            break;
+          case 'state':
+            this.remotes.setState(msg.id, msg.s, this.clockTicks);
+            break;
+          case 'start': {
+            const seed = Math.max(1, Math.min(1_000_000_000, Math.floor(msg.seed)));
+            const slot = this.selfId ? msg.order.indexOf(this.selfId) : -1;
+            const startX = slot >= 0 ? startingX(slot, msg.order.length) : undefined;
+            this.start(seed, startX);
+            if (this.transport?.status === 'online' && this.run) {
+              this.transport.send({ t: 'state', s: this.snapshot() });
+            }
+            break;
+          }
+        }
+      },
+      onDrop: () => {
+        this.selfId = null;
+        this.hostId = null;
+        this.remotes.clear();
+      },
+    });
+
     return true;
   }
 
-  /** Leaves the current multiplayer room and returns to solo mode. */
-  leaveRoom() {
-    this.disconnectTransport();
-    this.roomValue = null;
-    this.run = null;
+  /** engine:game-session-and-rooms - disconnects from the current room and returns to solo. */
+  leaveRoom(): void {
+    if (this.transport) {
+      this.transport.close();
+      this.transport = null;
+    }
+    this._room = null;
+    this.selfId = null;
+    this.hostId = null;
+    this.remotes.clear();
   }
 
-  /** True when another player in the room is still alive and actively skiing the current round. */
+  /** engine:game-session-and-rooms - true if any peer is still actively skiing. */
   othersStillSkiing(): boolean {
-    if (!this.roomValue) return false;
-    const roundId = this.run?.seed;
-    for (const r of this.remote.all.values()) {
-      const s = r.state;
-      if (!s || s.over) continue;
-      if (this.ticks - r.receivedTick > ACTIVE_PEER_TIMEOUT_TICKS) continue;
-      if (roundId === undefined || s.run === roundId) return true;
+    for (const r of this.remotes.all.values()) {
+      if (r.state && !r.state.over && this.clockTicks - r.receivedTick < ACTIVE_PEER_TIMEOUT_TICKS) {
+        return true;
+      }
     }
     return false;
   }
 
-  /** True when this player is the connected room host and may launch the next synchronized run. */
+  /** engine:game-session-and-rooms - true when host can start a synchronized round. */
   canStartRoom(): boolean {
-    if (!this.roomValue || this.transport?.status !== 'online' || !this.isHost) return false;
-    if (this.run && !this.run.over) return false;
-    if (this.run?.over && this.othersStillSkiing()) return false;
-    return true;
+    return (
+      this._room !== null &&
+      this.connection === 'online' &&
+      this.isHost &&
+      (!this.run || this.run.over) &&
+      !this.othersStillSkiing()
+    );
   }
 
-  /** Asks the relay to start a synchronized run for everyone in the room. */
+  /** engine:game-session-and-rooms - requests a synchronized room start if allowed. */
   requestStart(): boolean {
-    if (!this.canStartRoom()) return false;
-    this.transport!.send({ t: 'start' });
+    if (!this.canStartRoom() || !this.transport) return false;
+    this.transport.send({ t: 'start' });
     return true;
   }
 
-  /** Starts a new run from the top of the slope. */
-  start(seed = randomSeed(), startX?: number) {
+  /** engine:game-session-and-rooms - starts a new downhill run. */
+  start(seed = randomSeed(), startX?: number): void {
+    this.runCount++;
     this.run = createRun(seed, startX);
-    this.runs++;
     this.onRunStart?.();
   }
 
-  /**
-   * Runs as many fixed ticks as `elapsedMs` of real time calls for, reading the
-   * controls before each one. Calls `onTick` after each tick.
-   */
-  advance(elapsedMs: number, controls: () => Controls, onTick?: (result: TickResult) => void) {
-    for (let n = this.clock.advance(elapsedMs); n > 0; n--) {
+  /** engine:game-session-and-rooms - advances fixed clock and runs ticks. */
+  advance(elapsedMs: number, controls: () => Controls, onTick?: (result: TickResult) => void): void {
+    const ticks = this.clock.advance(elapsedMs);
+    for (let i = 0; i < ticks; i++) {
       const result = this.tick(controls());
       onTick?.(result);
     }
   }
 
-  /** Advances the run by one fixed tick. */
+  /** engine:game-session-and-rooms - steps local run, updates remotes, broadcasts state. */
   tick(input: Controls): TickResult {
-    this.ticks++;
-    const run = this.run;
-    let result: TickResult = { events: [], cameraDy: 0 };
-    if (run) {
-      const before = distance(run);
-      const events = step(run, input);
-      result = { events, cameraDy: distance(run) - before };
+    this.clockTicks++;
+    const prevY = this.run ? this.run.player.y : PLAYER_SCREEN_Y;
+    const events = this.run ? step(this.run, input) : [];
+    const cameraDy = this.run ? this.run.player.y - prevY : 0;
+
+    this.remotes.update(this.clockTicks);
+
+    if (this.run && this.transport?.status === 'online' && this.clockTicks % SEND_EVERY_TICKS === 0) {
+      this.transport.send({ t: 'state', s: this.snapshot() });
     }
-    this.remote.update(this.ticks);
-    if (run && this.transport?.status === 'online' && this.ticks % SEND_EVERY_TICKS === 0) {
-      this.transport.send({ t: 'state', s: this.snapshot(run) });
-    }
-    return result;
+
+    return { events, cameraDy };
   }
 
-  /** Top of the view, in slope coordinates. */
+  /** engine:game-session-and-rooms - returns current vertical camera offset. */
   camera(): number {
-    return this.run ? distance(this.run) : 0;
+    return this.run ? this.run.player.y - PLAYER_SCREEN_Y : 0;
   }
 
-  /** Skiers to draw on the slope (just the local player in solo mode, plus peers in a room). */
+  /** engine:game-session-and-rooms - returns render-ready views of local and peer skiers. */
   skiers(): SkierView[] {
-    const run = this.run;
-    if (!run) return [];
-    const p = run.player;
+    if (!this.run) return [];
     const list: SkierView[] = [
       {
         id: this.selfId ?? 'self',
         self: true,
-        ...this.profileValue,
-        x: p.x,
-        y: p.y,
-        z: p.z,
-        dir: p.dir,
-        crashed: run.crashT > 0,
-        over: run.over,
-        inv: p.inv,
+        name: this._profile.name,
+        hat: this._profile.hat,
+        x: this.run.player.x,
+        y: this.run.player.y,
+        z: this.run.player.z,
+        dir: this.run.player.dir,
+        crashed: this.run.crashT > 0,
+        over: this.run.over,
+        inv: this.run.player.inv,
       },
     ];
-
-    for (const r of this.remote.all.values()) {
-      if (!r.state) continue;
-      if (this.roomValue && r.state.run !== run.seed) continue;
+    for (const r of this.remotes.all.values()) {
       list.push({
         id: r.id,
         self: false,
@@ -264,88 +304,34 @@ export class Game {
         y: r.y,
         z: r.z,
         dir: r.dir,
-        crashed: r.state.crashed,
-        over: r.state.over,
+        crashed: r.state?.crashed ?? false,
+        over: r.state?.over ?? false,
         inv: 0,
       });
     }
     return list;
   }
 
-  close() {
-    this.disconnectTransport();
+  /** engine:game-session-and-rooms - closes any active room connection. */
+  close(): void {
+    this.leaveRoom();
   }
 
-  private disconnectTransport() {
-    this.transport?.close();
-    this.transport = null;
-    this.clearRoomState();
-  }
-
-  private clearRoomState() {
-    this.remote.clear();
-    this.selfId = null;
-    this.hostId = null;
-  }
-
-  private receive(msg: ServerMessage) {
-    switch (msg.t) {
-      case 'welcome':
-        this.remote.clear();
-        this.selfId = msg.id;
-        this.hostId = msg.hostId;
-        for (const p of msg.peers) {
-          const profile = sanitizeProfile(p.name, p.hat);
-          this.remote.add(p.id, profile.name, profile.hat);
-        }
-        break;
-      case 'join':
-      case 'profile': {
-        const profile = sanitizeProfile(msg.name, msg.hat);
-        if (msg.t === 'join') this.remote.add(msg.id, profile.name, profile.hat);
-        else this.remote.setProfile(msg.id, profile.name, profile.hat);
-        break;
-      }
-      case 'host':
-        this.hostId = msg.hostId;
-        break;
-      case 'start': {
-        if (typeof msg.seed !== 'number' || !Number.isFinite(msg.seed)) break;
-        const seed = Math.max(1, Math.min(1_000_000_000, Math.floor(msg.seed)));
-        const order = Array.isArray(msg.order) ? msg.order : [];
-        const slot = this.selfId ? order.indexOf(this.selfId) : -1;
-        const startX = slot >= 0 ? startingX(slot, order.length) : SLOPE_W / 2 - 5;
-        this.start(seed, startX);
-        if (this.transport?.status === 'online' && this.run) {
-          this.transport.send({ t: 'state', s: this.snapshot(this.run) });
-        }
-        break;
-      }
-      case 'leave':
-        this.remote.remove(msg.id);
-        break;
-      case 'state': {
-        const s = sanitizeState(msg.s);
-        if (s) this.remote.setState(msg.id, s, this.ticks);
-        break;
-      }
-    }
-  }
-
-  private snapshot(run: Run): SkierState {
-    const p = run.player;
+  private snapshot(): SkierState {
+    const r = this.run!;
+    const dir = r.player.dir === 'down' ? 0 : r.player.dir === 'left' ? 1 : 2;
     return {
-      run: this.roomValue ? run.seed : this.runs,
-      x: p.x,
-      y: p.y,
-      z: p.z,
-      vx: p.vx,
-      speed: run.speed,
-      dir: DIRS[p.dir],
-      crashed: run.crashT > 0,
-      over: run.over,
-      score: Math.floor(run.score),
-      lives: run.lives,
+      run: this.runCount,
+      x: r.player.x,
+      y: r.player.y,
+      z: r.player.z,
+      vx: r.player.vx,
+      speed: r.speed,
+      dir,
+      crashed: r.crashT > 0,
+      over: r.over,
+      score: r.score,
+      lives: r.lives,
     };
   }
 }

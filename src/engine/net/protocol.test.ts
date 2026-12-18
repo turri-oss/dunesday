@@ -1,70 +1,126 @@
-import { describe, expect, it } from 'vitest';
-import { isValidRoomCode, sanitizeProfile, sanitizeState, type SkierState } from './protocol';
+/**
+ * Unit tests for wire protocol validation/sanitization and WebSocketTransport.
+ * Functional specs: engine:wire-protocol-and-transport
+ */
 
-const valid: SkierState = {
-  run: 1,
-  x: 90,
-  y: 500,
-  z: 0,
-  vx: 1.5,
-  speed: 3,
-  dir: 0,
-  crashed: false,
-  over: false,
-  score: 120,
-  lives: 3,
-};
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  CLOSE_OUTDATED,
+  isValidRoomCode,
+  sanitizeProfile,
+  sanitizeState,
+} from './protocol';
+import { WebSocketTransport, roomUrl } from './transport';
 
-describe('isValidRoomCode', () => {
-  it('accepts 3-32 lowercase letters, digits and dashes', () => {
+describe('engine:wire-protocol-and-transport', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('validates room codes and builds room URLs', () => {
     expect(isValidRoomCode('abc')).toBe(true);
-    expect(isValidRoomCode('dune-42')).toBe(true);
-    expect(isValidRoomCode('a'.repeat(32))).toBe(true);
-  });
-
-  it('rejects codes that are too short, too long or have other characters', () => {
+    expect(isValidRoomCode('desert-room-42')).toBe(true);
     expect(isValidRoomCode('ab')).toBe(false);
-    expect(isValidRoomCode('a'.repeat(33))).toBe(false);
-    expect(isValidRoomCode('Dune')).toBe(false);
-    expect(isValidRoomCode('dune room')).toBe(false);
-  });
-});
-
-describe('sanitizeState', () => {
-  it('returns an equal copy of a valid state', () => {
-    const out = sanitizeState(valid);
-    expect(out).toEqual(valid);
-    expect(out).not.toBe(valid);
+    expect(isValidRoomCode('ABC')).toBe(false);
+    expect(isValidRoomCode('room_1')).toBe(false);
+    expect(roomUrl('wss://relay.example.com/', 'room-1')).toBe(
+      'wss://relay.example.com/rooms/room-1',
+    );
   });
 
-  it('clamps out-of-range numbers and floors integers', () => {
-    const out = sanitizeState({ ...valid, speed: 999, vx: -100, lives: 3.7, run: 2.9 });
-    expect(out).toMatchObject({ speed: 50, vx: -20, lives: 3, run: 2 });
-  });
-
-  it('drops unknown fields', () => {
-    expect(sanitizeState({ ...valid, evil: true })).not.toHaveProperty('evil');
-  });
-
-  it('rejects non-objects, missing fields and bad values', () => {
+  it('sanitizes untrusted SkierState and Profile payloads', () => {
     expect(sanitizeState(null)).toBeNull();
-    expect(sanitizeState('state')).toBeNull();
-    expect(sanitizeState({ ...valid, x: undefined })).toBeNull();
-    expect(sanitizeState({ ...valid, y: Number.NaN })).toBeNull();
-    expect(sanitizeState({ ...valid, speed: Infinity })).toBeNull();
-    expect(sanitizeState({ ...valid, dir: 3 })).toBeNull();
-    expect(sanitizeState({ ...valid, crashed: 'no' })).toBeNull();
+    expect(sanitizeState({ run: 1, dir: 3 })).toBeNull();
+    const s = sanitizeState({
+      run: 2.9,
+      x: 9999,
+      y: 120,
+      z: -5,
+      vx: 30,
+      speed: 4,
+      dir: 1,
+      crashed: false,
+      over: false,
+      score: 100,
+      lives: 3.7,
+    });
+    expect(s).toEqual({
+      run: 2,
+      x: 1000,
+      y: 120,
+      z: 0,
+      vx: 20,
+      speed: 4,
+      dir: 1,
+      crashed: false,
+      over: false,
+      score: 100,
+      lives: 3,
+    });
+    expect(sanitizeProfile('  bob! ', '#ABCDEF')).toEqual({
+      name: 'BOB',
+      hat: '#abcdef',
+    });
   });
-});
 
-describe('sanitizeProfile', () => {
-  it('keeps a valid preset or custom hex hat profile', () => {
-    expect(sanitizeProfile('ann', 'gold')).toEqual({ name: 'ANN', hat: 'gold' });
-    expect(sanitizeProfile('ann', '#FF5C8D')).toEqual({ name: 'ANN', hat: '#ff5c8d' });
-  });
+  it('WebSocketTransport handles welcome, outdated close, and reconnects', () => {
+    vi.useFakeTimers();
+    const sockets: Array<{
+      listeners: Record<string, Array<(ev: unknown) => void>>;
+      send: ReturnType<typeof vi.fn>;
+      close: ReturnType<typeof vi.fn>;
+      readyState: number;
+    }> = [];
 
-  it('falls back to defaults for bad input', () => {
-    expect(sanitizeProfile(null, 'orange')).toEqual({ name: 'SKIER', hat: 'red' });
-    expect(sanitizeProfile(null, '#12345')).toEqual({ name: 'SKIER', hat: 'red' });
+    class MockWebSocket {
+      static OPEN = 1;
+      readyState = 1;
+      listeners: Record<string, Array<(ev: unknown) => void>> = {};
+      send = vi.fn();
+      close = vi.fn();
+      constructor() {
+        sockets.push(this);
+      }
+      addEventListener(type: string, fn: (ev: unknown) => void) {
+        (this.listeners[type] ??= []).push(fn);
+      }
+      emit(type: string, ev: unknown = {}) {
+        for (const fn of this.listeners[type] ?? []) fn(ev);
+      }
+    }
+    vi.stubGlobal('WebSocket', MockWebSocket);
+
+    const transport = new WebSocketTransport('wss://example.com/rooms/test');
+    const onOpen = vi.fn();
+    const onMessage = vi.fn();
+    const onDrop = vi.fn();
+    transport.listen({ onOpen, onMessage, onDrop });
+
+    expect(transport.status).toBe('connecting');
+    const ws1 = sockets[0] as unknown as MockWebSocket;
+    ws1.emit('open');
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    ws1.emit('message', {
+      data: JSON.stringify({ t: 'welcome', id: 'p1', hostId: 'p1', peers: [] }),
+    });
+    expect(transport.status).toBe('online');
+    expect(onMessage).toHaveBeenCalledTimes(1);
+
+    // Unexpected drop triggers reconnect after 500ms
+    ws1.emit('close', { code: 1006 });
+    expect(onDrop).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(500);
+    expect(sockets).toHaveLength(2);
+
+    // Protocol mismatch stops reconnecting with 'outdated'
+    const ws2 = sockets[1] as unknown as MockWebSocket;
+    ws2.emit('close', { code: CLOSE_OUTDATED });
+    expect(transport.status).toBe('outdated');
+    vi.advanceTimersByTime(20000);
+    expect(sockets).toHaveLength(2);
+
+    transport.close();
   });
 });

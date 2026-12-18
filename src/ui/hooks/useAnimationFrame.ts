@@ -1,17 +1,22 @@
+/**
+ * React hook running a requestAnimationFrame loop while mounted.
+ * Functional specs: ui:controls-and-game-canvas
+ */
+
 import { useEffect, useRef } from 'react';
 
-/** Calls `callback` with the frame's timestamp once per animation frame while mounted. */
-export function useAnimationFrame(callback: (now: number) => void) {
-  const cb = useRef(callback);
-  cb.current = callback;
+// ui:controls-and-game-canvas - rAF loop hook
+export function useAnimationFrame(callback: (now: number) => void): void {
+  const cbRef = useRef(callback);
+  cbRef.current = callback;
 
   useEffect(() => {
-    let id = 0;
-    const tick = (now: number) => {
-      cb.current(now);
-      id = requestAnimationFrame(tick);
+    let rafId = 0;
+    const loop = (now: number) => {
+      cbRef.current(now);
+      rafId = requestAnimationFrame(loop);
     };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
   }, []);
 }

@@ -1,38 +1,43 @@
 /**
- * Messages between the game engine and the relay. The relay imports this file too.
- *
- * The relay coordinates room membership, host ownership and synchronized race
- * starts, and passes skier states between the players in a room.
+ * Shared client/relay wire protocol v4: message types, room-code validation,
+ * byte/rate limits, close codes, and untrusted state/profile sanitizers.
+ * Functional specs: engine:wire-protocol-and-transport
  */
+
 import { sanitizeHat, sanitizeName, type HatColor, type Profile } from '../profile';
 
+/** engine:wire-protocol-and-transport - wire protocol version. */
 export const PROTOCOL_VERSION = 4;
 
+/** engine:wire-protocol-and-transport - maximum WebSocket message size in bytes. */
 export const MAX_MESSAGE_BYTES = 512;
-/** Messages a player may send per second before the relay disconnects them. */
+
+/** engine:wire-protocol-and-transport - maximum inbound messages per second per socket. */
 export const MAX_MESSAGES_PER_SECOND = 40;
 
-/** Close codes the relay uses; 4000–4999 are free for applications. */
+/** engine:wire-protocol-and-transport - WebSocket close code for protocol mismatch. */
 export const CLOSE_OUTDATED = 4004;
+
+/** engine:wire-protocol-and-transport - WebSocket close code for policy/rate/JSON violations. */
 export const CLOSE_POLICY = 1008;
+
+/** engine:wire-protocol-and-transport - WebSocket close code for oversized messages. */
 export const CLOSE_TOO_BIG = 1009;
 
-const ROOM_CODE = /^[a-z0-9-]{3,32}$/;
+const ROOM_CODE_RE = /^[a-z0-9-]{3,32}$/;
 
+/** engine:wire-protocol-and-transport - validates 3-32 char lowercase alphanumeric/hyphen room codes. */
 export function isValidRoomCode(code: string): boolean {
-  return ROOM_CODE.test(code);
+  return ROOM_CODE_RE.test(code);
 }
 
-/** What one player shares about their skier. Positions are slope coordinates. */
 export interface SkierState {
-  /** Identifies which run/round this state belongs to. */
   run: number;
   x: number;
   y: number;
   z: number;
   vx: number;
   speed: number;
-  /** 0 = straight down, 1 = left, 2 = right. */
   dir: 0 | 1 | 2;
   crashed: boolean;
   over: boolean;
@@ -59,26 +64,38 @@ export type ServerMessage =
   | { t: 'state'; id: string; s: SkierState }
   | { t: 'leave'; id: string };
 
-function num(v: unknown, min: number, max: number): number | null {
-  return typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : null;
+function finiteClamp(v: unknown, min: number, max: number): number | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  return Math.max(min, Math.min(max, v));
 }
 
-/** Returns a clean copy of a skier state, or null if it is not one. */
+/** engine:wire-protocol-and-transport - validates and clamps an untrusted SkierState. */
 export function sanitizeState(v: unknown): SkierState | null {
-  if (typeof v !== 'object' || v === null) return null;
+  if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
-  const run = num(o.run, 0, 1e9);
-  const x = num(o.x, -50, 1000);
-  const y = num(o.y, -1000, 1e9);
-  const z = num(o.z, 0, 500);
-  const vx = num(o.vx, -20, 20);
-  const speed = num(o.speed, 0, 50);
-  const score = num(o.score, 0, 1e12);
-  const lives = num(o.lives, 0, 9);
-  if (run === null || x === null || y === null || z === null || vx === null) return null;
-  if (speed === null || score === null || lives === null) return null;
+  const run = finiteClamp(o.run, 0, 1e9);
+  const x = finiteClamp(o.x, -50, 1000);
+  const y = finiteClamp(o.y, -1000, 1e9);
+  const z = finiteClamp(o.z, 0, 500);
+  const vx = finiteClamp(o.vx, -20, 20);
+  const speed = finiteClamp(o.speed, 0, 50);
+  const score = finiteClamp(o.score, 0, 1e12);
+  const lives = finiteClamp(o.lives, 0, 9);
+  if (
+    run === null ||
+    x === null ||
+    y === null ||
+    z === null ||
+    vx === null ||
+    speed === null ||
+    score === null ||
+    lives === null
+  ) {
+    return null;
+  }
   if (o.dir !== 0 && o.dir !== 1 && o.dir !== 2) return null;
   if (typeof o.crashed !== 'boolean' || typeof o.over !== 'boolean') return null;
+
   return {
     run: Math.floor(run),
     x,
@@ -94,7 +111,10 @@ export function sanitizeState(v: unknown): SkierState | null {
   };
 }
 
-/** Returns a clean profile from untrusted input, falling back to the defaults. */
+/** engine:wire-protocol-and-transport - sanitizes untrusted peer name and hat colour. */
 export function sanitizeProfile(name: unknown, hat: unknown): Profile {
-  return { name: sanitizeName(name), hat: sanitizeHat(hat) };
+  return {
+    name: sanitizeName(name),
+    hat: sanitizeHat(hat),
+  };
 }

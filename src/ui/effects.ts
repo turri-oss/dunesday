@@ -1,24 +1,11 @@
-import type { GameEvent } from '../engine';
-import { COLORS, CRASH_LINES, H, SLOPE_W } from './constants';
+/**
+ * Visual effects manager: particles, scrolling dune streaks, and centre-screen announcements.
+ * Functional specs: ui:visual-effects-and-sprites
+ */
 
-/** Dunes also cover this much sand beyond each edge of the slope, for wide screens. */
-const DUNE_MARGIN = 300;
-const SPAN_W = SLOPE_W + 2 * DUNE_MARGIN;
-const DUNE_COUNT = Math.round((40 * SPAN_W) / 160);
+import { H, type GameEvent } from '../engine';
+import { COLORS, CRASH_LINES } from './constants';
 
-function spanX() {
-  return -DUNE_MARGIN + Math.random() * SPAN_W;
-}
-
-function createDunes(): Dune[] {
-  return Array.from({ length: DUNE_COUNT }, () => ({
-    x: spanX(),
-    y: Math.random() * H,
-    w: 10 + Math.random() * 20,
-  }));
-}
-
-/** Positions are slope coordinates, like the engine's. */
 export interface Particle {
   x: number;
   y: number;
@@ -28,35 +15,50 @@ export interface Particle {
   col: string;
 }
 
-/** Shading streaks on the sand: x on the slope, y on the screen. */
 export interface Dune {
   x: number;
   y: number;
   w: number;
 }
 
-/**
- * Core visual feedback: particle bursts, background dune streaks, and the
- * announcement message in the middle of the screen.
- */
+const DUNE_MARGIN = 300;
+const SPAN_W = 1000;
+const DUNE_COUNT = 250;
+
+// ui:visual-effects-and-sprites - particle bursts, dunes, and announcements
 export class Effects {
   particles: Particle[] = [];
-  dunes: Dune[] = createDunes();
+  dunes: Dune[] = [];
   msg = '';
   msgT = 0;
 
-  reset() {
+  constructor() {
+    this.initDunes();
+  }
+
+  private initDunes(): void {
+    this.dunes = [];
+    for (let i = 0; i < DUNE_COUNT; i++) {
+      this.dunes.push({
+        x: -DUNE_MARGIN + Math.random() * SPAN_W,
+        y: Math.random() * H,
+        w: 10 + Math.random() * 20,
+      });
+    }
+  }
+
+  reset(): void {
     this.particles = [];
-    this.dunes = createDunes();
+    this.initDunes();
     this.say('DOOM DESCENDS!', 90);
   }
 
-  say(msg: string, ticks: number) {
+  say(msg: string, ticks: number): void {
     this.msg = msg;
     this.msgT = ticks;
   }
 
-  burst(x: number, y: number, col: string, n = 12) {
+  burst(x: number, y: number, col: string, n = 12): void {
     for (let i = 0; i < n; i++) {
       this.particles.push({
         x,
@@ -69,41 +71,41 @@ export class Effects {
     }
   }
 
-  handle(events: GameEvent[]) {
-    for (const e of events) {
-      switch (e.type) {
-        case 'jump':
-          if (e.ramp) this.say('AIR DOOM!', 40);
-          else this.burst(e.x, e.y, COLORS.duneShade, 4);
-          break;
-        case 'land':
-          this.burst(e.x, e.y, COLORS.duneShade, 6);
-          break;
-        case 'crash':
-          this.burst(e.x, e.y, COLORS.cloak, 14);
-          this.say(CRASH_LINES[Math.floor(Math.random() * CRASH_LINES.length)], 60);
-          break;
+  handle(events: GameEvent[]): void {
+    for (const ev of events) {
+      if (ev.type === 'jump') {
+        if (ev.ramp) {
+          this.say('AIR DOOM!', 40);
+        } else {
+          this.burst(ev.x, ev.y, COLORS.duneShade, 4);
+        }
+      } else if (ev.type === 'land') {
+        this.burst(ev.x, ev.y, COLORS.duneShade, 6);
+      } else if (ev.type === 'crash') {
+        this.burst(ev.x, ev.y, COLORS.cloak, 14);
+        const line = CRASH_LINES[Math.floor(Math.random() * CRASH_LINES.length)];
+        this.say(line, 60);
       }
     }
   }
 
-  /** Advances one gameplay tick; `cameraDy` is how far the view moved down the slope. */
-  tick(cameraDy: number) {
+  tick(cameraDy: number): void {
     if (this.msgT > 0) this.msgT--;
+
     for (const d of this.dunes) {
       d.y -= cameraDy;
       if (d.y < -5) {
         d.y = H + 5;
-        d.x = spanX();
+        d.x = -DUNE_MARGIN + Math.random() * SPAN_W;
       }
     }
-    for (const q of this.particles) {
-      // Bursts move on the screen, not on the slope, so they ride along with the view.
-      q.x += q.vx;
-      q.y += q.vy + cameraDy;
-      q.vy += 0.08;
-      q.life--;
+
+    for (const p of this.particles) {
+      p.x += p.vx;
+      p.y += p.vy + cameraDy;
+      p.vy += 0.08;
+      p.life--;
     }
-    this.particles = this.particles.filter((q) => q.life > 0);
+    this.particles = this.particles.filter((p) => p.life > 0);
   }
 }

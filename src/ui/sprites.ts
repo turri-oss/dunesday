@@ -1,37 +1,45 @@
-// Pixel-art skier, Santa hat, and HUD sprites, defined as strings: each character
-// is one pixel, looked up in PALETTE ('.' or any unknown character is transparent).
+/**
+ * Pixel-art sprite atlas for the skier, Santa hat, crash pose, and HUD life icon.
+ * Functional specs: ui:visual-effects-and-sprites, ui:canvas-renderer
+ */
+
+import { hatHex, type HatColor } from '../engine';
+
+export const HAT_OFFSET_Y = -3;
 
 const PALETTE: Record<string, string> = {
-  g: '#2f6b2a', // cloak green
-  G: '#1d4a1a', // dark green
-  m: '#9aa3ad', // metal
-  M: '#5c636b', // dark metal
+  g: '#2f6b2a',
+  G: '#1d4a1a',
+  m: '#9aa3ad',
+  M: '#5c636b',
   w: '#f4f4f4',
   k: '#111111',
   r: '#c0392b',
-  e: '#7cfc00', // eye glow
+  e: '#7cfc00',
 };
 
-function sprite(rows: string[], palette: Record<string, string> = PALETTE): HTMLCanvasElement {
-  const off = document.createElement('canvas');
-  off.width = rows[0].length;
-  off.height = rows.length;
-  const o = off.getContext('2d');
-  if (!o) return off;
-  rows.forEach((row, y) =>
-    [...row].forEach((ch, x) => {
-      const col = palette[ch];
+function makeSprite(rows: string[], palette: Record<string, string> = PALETTE): HTMLCanvasElement {
+  const h = rows.length;
+  const w = rows[0]?.length ?? 0;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return c;
+  for (let y = 0; y < h; y++) {
+    const row = rows[y];
+    for (let x = 0; x < row.length; x++) {
+      const col = palette[row[x]];
       if (col) {
-        o.fillStyle = col;
-        o.fillRect(x, y, 1, 1);
+        ctx.fillStyle = col;
+        ctx.fillRect(x, y, 1, 1);
       }
-    }),
-  );
-  return off;
+    }
+  }
+  return c;
 }
 
-// Masked skier in a green hood; the skis change with the pose.
-const skierBase = [
+const SKIER_BASE = [
   '...GgggG...',
   '..GgmmmgG..',
   '..GmMmMmG..',
@@ -48,11 +56,12 @@ const skierBase = [
   '..gMM.MMg..',
   '..MM...MM..',
 ];
-const skisDown = ['..rr...rr..', '..rr...rr..', '..rr...rr..'];
-const skisLeft = ['rrr....rrr.', '.rrr....rrr', '...........'];
-const skisRight = ['.rrr....rrr', 'rrr....rrr.', '...........'];
 
-const crashRows = [
+const SKIS_DOWN = ['..rr...rr..', '..rr...rr..', '..rr...rr..'];
+const SKIS_LEFT = ['rrr....rrr.', '.rrr....rrr', '...........'];
+const SKIS_RIGHT = ['.rrr....rrr', 'rrr....rrr.', '...........'];
+
+const CRASH_ROWS = [
   '...........',
   '...........',
   '..r.....r..',
@@ -66,37 +75,32 @@ const crashRows = [
   '.....r.....',
 ];
 
-// Santa hat, sized to sit on the skier's hood: its bottom row overlaps the hood's top row.
-const hatRows = ['.......ww..', '.....hhhw..', '...hhhhh...', '..wwwwwww..'];
-export const HAT_OFFSET_Y = -3;
+const HAT_ROWS = ['.......ww..', '.....hhhw..', '...hhhhh...', '..wwwwwww..'];
+
+const LIFE_ROWS = ['.wwww.', 'wwwwww', 'wkwwkw', 'wwwwww', '.wkkw.', '.w.w..'];
+
+// ui:visual-effects-and-sprites - cached sprite atlas
+export const sprites = {
+  down: makeSprite([...SKIER_BASE, ...SKIS_DOWN]),
+  left: makeSprite([...SKIER_BASE, ...SKIS_LEFT]),
+  right: makeSprite([...SKIER_BASE, ...SKIS_RIGHT]),
+  crash: makeSprite(CRASH_ROWS),
+  life: makeSprite(LIFE_ROWS),
+};
 
 const hatCache = new Map<string, HTMLCanvasElement>();
 const MAX_HAT_CACHE = 128;
 
-/** A Santa hat in the given colour. */
-export function hatSprite(color: string): HTMLCanvasElement {
-  let s = hatCache.get(color);
-  if (!s) {
-    if (hatCache.size >= MAX_HAT_CACHE) hatCache.clear();
-    s = sprite(hatRows, { h: color, w: '#f4f4f4' });
-    hatCache.set(color, s);
+// ui:visual-effects-and-sprites - cached Santa hat sprite for a HatColor
+export function hatSprite(hat: HatColor): HTMLCanvasElement {
+  const hex = hatHex(hat);
+  const cached = hatCache.get(hex);
+  if (cached) return cached;
+  if (hatCache.size >= MAX_HAT_CACHE) {
+    const first = hatCache.keys().next().value;
+    if (first !== undefined) hatCache.delete(first);
   }
-  return s;
-}
-
-type SpriteKey = 'down' | 'left' | 'right' | 'crash' | 'life';
-
-let spritesCache: Record<SpriteKey, HTMLCanvasElement> | null = null;
-
-export function getSprites(): Record<SpriteKey, HTMLCanvasElement> {
-  if (!spritesCache) {
-    spritesCache = {
-      down: sprite([...skierBase, ...skisDown]),
-      left: sprite([...skierBase, ...skisLeft]),
-      right: sprite([...skierBase, ...skisRight]),
-      crash: sprite(crashRows),
-      life: sprite(['.wwww.', 'wwwwww', 'wkwwkw', 'wwwwww', '.wkkw.', '.w.w..']),
-    };
-  }
-  return spritesCache;
+  const c = makeSprite(HAT_ROWS, { h: hex, w: '#f4f4f4' });
+  hatCache.set(hex, c);
+  return c;
 }

@@ -1,4 +1,11 @@
-/** Preset Santa hat colours a player can cycle through, and how they look. */
+/**
+ * Skier profile and Santa hat colour utilities: 7 ordered preset hat colours,
+ * custom 6-digit hex hat colours, random vivid colour generation, and name
+ * sanitization.
+ * Functional specs: engine:skier-profiles
+ */
+
+/** engine:skier-profiles - ordered preset Santa hat colours. */
 export const HATS = {
   red: '#d42a2a',
   green: '#2fa84f',
@@ -10,77 +17,110 @@ export const HATS = {
 } as const;
 
 export type PresetHatColor = keyof typeof HATS;
-
-/** A preset hat name or any custom 6-digit `#rrggbb` hex colour. */
 export type HatColor = PresetHatColor | `#${string}`;
 
+/** engine:skier-profiles - ordered list of preset hat names. */
 export const HAT_COLORS = Object.keys(HATS) as PresetHatColor[];
-export const DEFAULT_HAT: HatColor = 'red';
-export const DEFAULT_NAME = 'SKIER';
-export const MAX_NAME_LENGTH = 10;
 
-const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+/** engine:skier-profiles - default Santa hat colour. */
+export const DEFAULT_HAT: HatColor = 'red';
+
+/** engine:skier-profiles - default skier display name. */
+export const DEFAULT_NAME = 'SKIER';
+
+/** engine:skier-profiles - maximum allowed display name length. */
+export const MAX_NAME_LENGTH = 10;
 
 export interface Profile {
   name: string;
   hat: HatColor;
 }
 
+const CUSTOM_HAT_RE = /^#[0-9a-f]{6}$/i;
+
+/** engine:skier-profiles - type guard for preset or 6-digit hex hat colours. */
 export function isHatColor(v: unknown): v is HatColor {
-  return typeof v === 'string' && (Object.hasOwn(HATS, v) || HEX_COLOR.test(v));
+  if (typeof v !== 'string') return false;
+  return v in HATS || CUSTOM_HAT_RE.test(v);
 }
 
-/** Normalizes a valid preset hat name or `#rrggbb` hex colour, falling back to `'red'`. */
+/** engine:skier-profiles - normalizes custom hex to lowercase or falls back to 'red'. */
 export function sanitizeHat(v: unknown): HatColor {
-  if (!isHatColor(v)) return DEFAULT_HAT;
-  return Object.hasOwn(HATS, v) ? v : (v.toLowerCase() as `#${string}`);
+  if (typeof v !== 'string') return DEFAULT_HAT;
+  if (v in HATS) return v as PresetHatColor;
+  if (CUSTOM_HAT_RE.test(v)) return v.toLowerCase() as `#${string}`;
+  return DEFAULT_HAT;
 }
 
-/** Resolves a preset hat name or custom `#rrggbb` colour to its hex string for drawing. */
+/** engine:skier-profiles - resolves a HatColor to its #rrggbb hex string. */
 export function hatHex(hat: HatColor): string {
-  return Object.hasOwn(HATS, hat) ? HATS[hat as PresetHatColor] : hat;
+  return hat in HATS ? HATS[hat as PresetHatColor] : hat;
 }
 
 function hslToHex(h: number, s: number, l: number): `#${string}` {
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
   const m = l - c / 2;
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (h < 60) [r, g, b] = [c, x, 0];
-  else if (h < 120) [r, g, b] = [x, c, 0];
-  else if (h < 180) [r, g, b] = [0, c, x];
-  else if (h < 240) [r, g, b] = [0, x, c];
-  else if (h < 300) [r, g, b] = [x, 0, c];
-  else [r, g, b] = [c, 0, x];
-  const hex = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
-  return `#${hex(r)}${hex(g)}${hex(b)}`;
+  let r1 = 0;
+  let g1 = 0;
+  let b1 = 0;
+  if (h < 60) {
+    r1 = c;
+    g1 = x;
+  } else if (h < 120) {
+    r1 = x;
+    g1 = c;
+  } else if (h < 180) {
+    g1 = c;
+    b1 = x;
+  } else if (h < 240) {
+    g1 = x;
+    b1 = c;
+  } else if (h < 300) {
+    r1 = x;
+    b1 = c;
+  } else {
+    r1 = c;
+    b1 = x;
+  }
+  const toHex = (n: number) =>
+    Math.round((n + m) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(r1)}${toHex(g1)}${toHex(b1)}`;
 }
 
-/** Generates a random vivid `#rrggbb` colour for a Santa hat. */
+/** engine:skier-profiles - generates a vivid random custom #rrggbb Santa hat colour. */
 export function randomHatColor(rand: () => number = Math.random): `#${string}` {
-  const h = ((rand() % 1) + 1) % 1 * 360;
+  const h = (((rand() % 1) + 1) % 1) * 360;
   const s = 0.65 + rand() * 0.3;
   const l = 0.38 + rand() * 0.2;
   return hslToHex(h, s, l);
 }
 
-/** Generates a default player name with a random 3-digit number (e.g. `SKIER 482`). */
+/** engine:skier-profiles - generates a default skier name with a 3-digit suffix. */
 export function randomSkierName(rand: () => number = Math.random): string {
   const n = 100 + (Math.floor(rand() * 900) % 900);
-  return `${DEFAULT_NAME} ${n}`;
+  return `SKIER ${n}`;
 }
 
-/** Upper-case letters, digits, spaces and dashes only, at most MAX_NAME_LENGTH long. */
+/** engine:skier-profiles - uppercases, strips invalid chars, trims, and caps at 10 chars. */
 export function sanitizeName(v: unknown, fallback = DEFAULT_NAME): string {
-  const name = typeof v === 'string' ? v.toUpperCase().replace(/[^A-Z0-9 -]/g, '').trim() : '';
-  return name.slice(0, MAX_NAME_LENGTH) || fallback;
+  if (typeof v !== 'string') return fallback;
+  const cleaned = v
+    .toUpperCase()
+    .replace(/[^A-Z0-9 -]/g, '')
+    .trim()
+    .slice(0, MAX_NAME_LENGTH);
+  return cleaned || fallback;
 }
 
-/** The preset hat after (or, with step -1, before) the given one. */
+/** engine:skier-profiles - cycles forward or backward through the 7 preset hat colours. */
 export function nextHat(hat: HatColor, step = 1): PresetHatColor {
-  const i = HAT_COLORS.indexOf(hat as PresetHatColor);
-  if (i === -1) return step >= 0 ? HAT_COLORS[0] : HAT_COLORS[HAT_COLORS.length - 1];
-  return HAT_COLORS[(i + step + HAT_COLORS.length) % HAT_COLORS.length];
+  const idx = HAT_COLORS.indexOf(hat as PresetHatColor);
+  if (idx === -1) {
+    return step >= 0 ? HAT_COLORS[0] : HAT_COLORS[HAT_COLORS.length - 1];
+  }
+  const n = HAT_COLORS.length;
+  return HAT_COLORS[(((idx + step) % n) + n) % n];
 }

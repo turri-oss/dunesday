@@ -1,14 +1,23 @@
-/** Width of the slope, in slope pixels. Everyone in a room skis the same width. */
+/**
+ * Slope geometry, camera offset, starting lives, and fixed 60 Hz tick rate
+ * constants for the simulation engine.
+ * Functional specs: engine:simulation-primitives
+ */
+
+/** engine:simulation-primitives - fixed slope width in world pixels. */
 export const SLOPE_W = 400;
 
-/** Height of the view, in slope pixels. Its width depends on the screen. */
+/** engine:simulation-primitives - fixed viewport height in world pixels. */
 export const H = 240;
 
-/** The camera follows the skier, keeping them this far below the top of the view. */
+/** engine:simulation-primitives - vertical screen offset of the local skier. */
 export const PLAYER_SCREEN_Y = 70;
 
+/** engine:simulation-primitives - starting lives per downhill run. */
 export const START_LIVES = 3;
 
-/** The simulation advances at a fixed rate, whatever the display's refresh rate. */
+/** engine:simulation-primitives - fixed simulation ticks per second. */
 export const TICK_RATE = 60;
+
+/** engine:simulation-primitives - milliseconds per simulation tick. */
 export const TICK_MS = 1000 / TICK_RATE;

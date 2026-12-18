@@ -1,109 +1,72 @@
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
+/**
+ * React hook tracking keyboard, mouse, and touch steering/jump input.
+ * Functional specs: ui:controls-and-game-canvas
+ */
+
+import { useEffect, useRef, type RefObject } from 'react';
 import { H, type Controls } from '../../engine';
 
-const BLOCKED_KEYS = new Set(['ArrowLeft', 'ArrowRight', ' ']);
+export interface TapPoint {
+  dx: number;
+  y: number;
+}
 
-/** Maximum hold duration and finger drift for a touch to count as a tap. */
 const TAP_MAX_MS = 250;
 const TAP_SLOP_PX = 24;
-
-/** Maximum delay and distance between two taps to trigger a jump. */
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 64;
 
-interface TouchSides {
-  left: boolean;
-  right: boolean;
-}
-
-interface TouchStart {
-  x: number;
-  y: number;
-  time: number;
-  consumed: boolean;
-}
-
-interface Tap {
-  x: number;
-  y: number;
-  time: number;
-}
-
-export interface TapPoint {
-  /** Horizontal offset from the screen centre, in game units. */
-  dx: number;
-  /** Vertical position from the top of the screen, in game units (`0..H`). */
-  y: number;
-}
-
-const NO_TOUCH: TouchSides = { left: false, right: false };
-
-function touchSides(
-  touches: ArrayLike<{ clientX: number }>,
-  rect: { left: number; width: number },
-): TouchSides {
-  if (rect.width <= 0 || touches.length === 0) return NO_TOUCH;
-  let left = false;
-  let right = false;
-  for (let i = 0; i < touches.length; i++) {
-    if (touches[i].clientX - rect.left < rect.width / 2) left = true;
-    else right = true;
-  }
-  return { left, right };
-}
-
-function gamePoint(
-  clientX: number,
-  clientY: number,
-  rect: { left: number; top: number; width: number; height: number },
-): TapPoint | undefined {
-  if (rect.width <= 0 || rect.height <= 0) return undefined;
+function toGamePoint(el: HTMLElement, clientX: number, clientY: number): TapPoint {
+  const rect = el.getBoundingClientRect();
+  const scale = rect.height > 0 ? H / rect.height : 1;
   return {
-    dx: ((clientX - (rect.left + rect.width / 2)) / rect.height) * H,
-    y: ((clientY - rect.top) / rect.height) * H,
+    dx: (clientX - rect.left - rect.width / 2) * scale,
+    y: (clientY - rect.top) * scale,
   };
 }
 
-/**
- * Tracks keyboard, mouse and touch input. Touching the left or right half of
- * the element steers that way, and double-tapping jumps. `onAction` fires on
- * Space/Enter (with no point) and on touch/mouse press (with the pressed game
- * point); returning `true` marks the press as having started a run so it does
- * not arm a double-tap jump.
- */
+// ui:controls-and-game-canvas - keyboard, mouse, and touch input hook
 export function useControls(
   target: RefObject<HTMLElement | null>,
   onAction: (point?: TapPoint) => boolean | void,
-  onKey: (key: string) => void = () => {},
-) {
-  const keys = useRef<Record<string, boolean>>({});
-  const touch = useRef<TouchSides>(NO_TOUCH);
-  const touchJump = useRef(false);
-  const action = useRef(onAction);
-  action.current = onAction;
-  const other = useRef(onKey);
-  other.current = onKey;
+  onKey?: (key: string) => void,
+): () => Controls {
+  const keysRef = useRef<Record<string, boolean>>({});
+  const touchSteerRef = useRef<'left' | 'right' | null>(null);
+  const touchJumpRef = useRef(false);
+  const onActionRef = useRef(onAction);
+  const onKeyRef = useRef(onKey);
+  onActionRef.current = onAction;
+  onKeyRef.current = onKey;
 
   useEffect(() => {
-    const isTypingTarget = (t: EventTarget | null) =>
-      t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+      }
+      keysRef.current[e.key] = true;
+      if (e.key === ' ' || e.key === 'Enter') {
+        if (!e.repeat) onActionRef.current();
+      } else if (!e.repeat) {
+        onKeyRef.current?.(e.key);
+      }
+    };
 
-    const down = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
-      keys.current[e.key] = true;
-      if (BLOCKED_KEYS.has(e.key)) e.preventDefault();
-      if (e.key === ' ' || e.key === 'Enter') action.current();
-      else if (!e.repeat) other.current(e.key);
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysRef.current[e.key] = false;
     };
-    const up = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
-      keys.current[e.key] = false;
-    };
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     return () => {
-      window.removeEventListener('keydown', down);
-      window.removeEventListener('keyup', up);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
     };
   }, []);
 
@@ -111,103 +74,91 @@ export function useControls(
     const el = target.current;
     if (!el) return;
 
-    const starts = new Map<number, TouchStart>();
-    let lastTap: Tap | null = null;
+    let startX = 0;
+    let startY = 0;
+    let startT = 0;
+    let lastTapT = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
 
-    const syncTouch = (e: TouchEvent) => {
-      touch.current = touchSides(e.touches, el.getBoundingClientRect());
-    };
-
-    const start = (e: TouchEvent) => {
-      const now = performance.now();
+    const updateSteer = (clientX: number) => {
       const rect = el.getBoundingClientRect();
-      const first = e.changedTouches[0];
-      const startedRun = action.current(first ? gamePoint(first.clientX, first.clientY, rect) : undefined) === true;
-      if (startedRun) {
-        lastTap = null;
-        touchJump.current = false;
-      }
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
+      touchSteerRef.current = clientX < rect.left + rect.width / 2 ? 'left' : 'right';
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      e.preventDefault();
+      const t = e.touches[0];
+      if (!t) return;
+      startX = t.clientX;
+      startY = t.clientY;
+      startT = Date.now();
+      updateSteer(t.clientX);
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+      const t = e.touches[0];
+      if (!t) return;
+      updateSteer(t.clientX);
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      touchSteerRef.current = null;
+      const t = e.changedTouches[0];
+      if (!t) return;
+      const dt = Date.now() - startT;
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+      if (dt <= TAP_MAX_MS && Math.hypot(dx, dy) <= TAP_SLOP_PX) {
+        const now = Date.now();
         if (
-          !startedRun &&
-          lastTap !== null &&
-          now - lastTap.time <= DOUBLE_TAP_MS &&
-          Math.hypot(t.clientX - lastTap.x, t.clientY - lastTap.y) <= DOUBLE_TAP_PX
+          now - lastTapT <= DOUBLE_TAP_MS &&
+          Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY) <= DOUBLE_TAP_PX
         ) {
-          touchJump.current = true;
-          lastTap = null;
-          starts.set(t.identifier, { x: t.clientX, y: t.clientY, time: now, consumed: true });
+          touchJumpRef.current = true;
+          lastTapT = 0;
         } else {
-          starts.set(t.identifier, { x: t.clientX, y: t.clientY, time: now, consumed: startedRun });
+          lastTapT = now;
+          lastTapX = t.clientX;
+          lastTapY = t.clientY;
         }
+        onActionRef.current(toGamePoint(el, t.clientX, t.clientY));
       }
-      touch.current = touchSides(e.touches, rect);
-      e.preventDefault();
     };
 
-    const move = (e: TouchEvent) => {
-      syncTouch(e);
-      e.preventDefault();
+    const onTouchCancel = () => {
+      touchSteerRef.current = null;
     };
 
-    const end = (e: TouchEvent) => {
-      const now = performance.now();
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        const s = starts.get(t.identifier);
-        starts.delete(t.identifier);
-        if (
-          s &&
-          !s.consumed &&
-          now - s.time <= TAP_MAX_MS &&
-          Math.hypot(t.clientX - s.x, t.clientY - s.y) <= TAP_SLOP_PX
-        ) {
-          lastTap = { x: t.clientX, y: t.clientY, time: now };
-        }
-      }
-      syncTouch(e);
-    };
-
-    const cancel = (e: TouchEvent) => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        starts.delete(e.changedTouches[i].identifier);
-      }
-      lastTap = null;
-      syncTouch(e);
-    };
-
-    const mouseDown = (e: MouseEvent) => {
+    const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
-      action.current(gamePoint(e.clientX, e.clientY, el.getBoundingClientRect()));
+      onActionRef.current(toGamePoint(el, e.clientX, e.clientY));
     };
 
-    // Non-passive so preventDefault stops scrolling and double-tap zooming.
-    el.addEventListener('touchstart', start, { passive: false });
-    el.addEventListener('touchmove', move, { passive: false });
-    el.addEventListener('touchend', end);
-    el.addEventListener('touchcancel', cancel);
-    el.addEventListener('mousedown', mouseDown);
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchCancel);
+    el.addEventListener('mousedown', onMouseDown);
+
     return () => {
-      touch.current = NO_TOUCH;
-      touchJump.current = false;
-      el.removeEventListener('touchstart', start);
-      el.removeEventListener('touchmove', move);
-      el.removeEventListener('touchend', end);
-      el.removeEventListener('touchcancel', cancel);
-      el.removeEventListener('mousedown', mouseDown);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchCancel);
+      el.removeEventListener('mousedown', onMouseDown);
     };
   }, [target]);
 
-  return useCallback((): Controls => {
-    const k = keys.current;
-    const t = touch.current;
-    const jump = !!(k[' '] || touchJump.current);
-    touchJump.current = false;
+  return () => {
+    const k = keysRef.current;
+    const jump = Boolean(k[' ']) || touchJumpRef.current;
+    touchJumpRef.current = false;
     return {
-      left: !!(k['ArrowLeft'] || k['a'] || t.left),
-      right: !!(k['ArrowRight'] || k['d'] || t.right),
+      left: Boolean(k['ArrowLeft'] || k['a'] || k['A'] || touchSteerRef.current === 'left'),
+      right: Boolean(k['ArrowRight'] || k['d'] || k['D'] || touchSteerRef.current === 'right'),
       jump,
     };
-  }, []);
+  };
 }

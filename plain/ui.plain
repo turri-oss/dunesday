@@ -24,6 +24,8 @@ base:
 
 - :GameStage: of :UiApi: is the full-viewport React canvas component wiring :ScreenController:, :InputControls:, :AnimationLoop:, :SlopeRenderer:, and the game-over webinar card overlay.
 
+- :MultiplayerLobby: is the room overlay and session controller in the React app shell for creating, joining, sharing, and leaving multiplayer rooms over :GameSession:.
+
 ***implementation reqs***
 
 - :Implementation: is written in strict TypeScript 7 with React 19 and Vite 8 (`src/ui/`, `src/ui/world/*/`, `src/main.tsx`, `src/App.tsx`), using exact visual parameters, palettes, copy, and world formulas from the [UI annex](resources/annex/ui.md).
@@ -77,3 +79,17 @@ The standalone `sandworm` :WorldPlugin: spawns deterministic seeded sandworms th
 Two standalone :WorldPlugin: modules (`snowfall`, `tracks`) add desert atmosphere to the slope.
 - `snowfall` renders drifting snowflakes with subtle drop shadows across the viewport during both title and play phases.
 - `tracks` carves fading dual sand grooves with displaced-sand edges behind every grounded skier and lifts cleanly when a skier jumps, crashes, or is hidden.
+
+# multiplayer-rooms-ui
+:MultiplayerLobby: lets a player create a multiplayer room, share its link so others can join, wait for the host to start, and ski together with random Santa hat colours.
+- Every player starts with a random :HatColor: generated for their :SkierProfile: (and can still randomize or cycle it on the title screen).
+- On load, a valid `?room=<code>` query parameter automatically joins that room using the configured relay URL (`VITE_RELAY_URL`); otherwise the player starts in solo mode with a button to create a room.
+- Creating a room generates a valid room code, joins it, and updates the browser URL to the canonical shareable form `<origin><pathname>?room=<roomCode>` (excluding local query parameters such as `?name=`).
+- While in a room, an overlay bar displays the room code, player count, connection status, a button to copy the canonical shareable room link to the clipboard, and a button to leave the room and return to solo mode; all overlay buttons stop pointer/touch/mouse/click propagation from reaching the canvas and blur on click.
+- In a room, only the connected host can start or retry a round (via :GameSession: synchronized start), and only when no other skier is still skiing the current round; non-host players cannot start the game and see a waiting prompt until the host starts, at which point all players begin skiing simultaneously on the shared slope.
+
+# player-username-input
+:MultiplayerLobby: lets a player set their own username instead of relying on a randomly generated name.
+- A text input in the overlay displays and edits the player's username (max 10 characters, sanitized via :SkierProfile: to uppercase letters, digits, spaces, and dashes) and updates :GameSession: immediately so peers in a room see the new name.
+- The chosen username is saved in `localStorage` across sessions; a `?name=<name>` query parameter initializes the username when present.
+- Pointer, mouse, touch, and click events on the input stop propagation from reaching the canvas, and pressing `Enter` blurs the input so keyboard gameplay controls resume.

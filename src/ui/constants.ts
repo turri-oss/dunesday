@@ -1,8 +1,15 @@
-export { H, SLOPE_W } from '../engine';
+/**
+ * Palette constants, storage keys, webinar URL, and crash announcements for Dunesday UI.
+ * Functional specs: ui:visual-effects-and-sprites
+ */
 
-export const BEST_SCORE_KEY = 'dunesdayBest';
-export const WEBINAR_URL = 'https://luma.com/65szgzs0';
+// ui:visual-effects-and-sprites - persisted best score key
+export const BEST_SCORE_KEY = 'dunesdayBest' as const;
 
+// ui:controls-and-game-canvas - webinar invite link
+export const WEBINAR_URL = 'https://luma.com/65szgzs0' as const;
+
+// ui:visual-effects-and-sprites - desert colour palette
 export const COLORS = {
   sand: '#e8c27a',
   duneShade: '#d9ad5c',
@@ -17,4 +24,9 @@ export const COLORS = {
   sun: '#ffef9a',
 };
 
-export const CRASH_LINES = ['DOOM IS... INCONVENIENCED', 'CURSE YOU, SAND!', 'IMPOSSIBLE!'];
+// ui:visual-effects-and-sprites - random crash announcement lines
+export const CRASH_LINES: string[] = [
+  'DOOM IS... INCONVENIENCED',
+  'CURSE YOU, SAND!',
+  'IMPOSSIBLE!',
+];

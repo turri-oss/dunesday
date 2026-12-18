@@ -1,5 +1,13 @@
-import { GameCanvas } from './ui';
+/**
+ * Root React component mounting MultiplayerLobby.
+ * Functional specs: ui:controls-and-game-canvas, ui:multiplayer-rooms-ui
+ */
 
-export default function App() {
-  return <GameCanvas />;
+import { MultiplayerLobby } from './ui';
+
+// ui:controls-and-game-canvas, ui:multiplayer-rooms-ui - root App component
+export function App() {
+  return <MultiplayerLobby />;
 }
+
+export default App;

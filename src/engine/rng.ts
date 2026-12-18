@@ -1,16 +1,21 @@
-/** Small seeded random number generator (mulberry32). Returns numbers in [0, 1). */
+/**
+ * Deterministic PRNG (mulberry32), seed mixing, string hashing (FNV-1a 32-bit),
+ * and random seed generation for shared seeded slopes.
+ * Functional specs: engine:simulation-primitives
+ */
+
+/** engine:simulation-primitives - mulberry32 deterministic PRNG returning [0, 1). */
 export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
-/** Mixes two integers into one well-spread 32-bit seed. */
+/** engine:simulation-primitives - mixes two 32-bit integers into an unsigned 32-bit hash. */
 export function mix(a: number, b: number): number {
   let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x632be5ab, 0xc2b2ae35);
   h = Math.imul(h ^ (h >>> 16), 0x7feb352d);
@@ -18,7 +23,7 @@ export function mix(a: number, b: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-/** Hashes a string to a 32-bit seed (FNV-1a), so a room code names a slope. */
+/** engine:simulation-primitives - FNV-1a 32-bit unsigned string hash. */
 export function hashString(s: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
@@ -28,6 +33,7 @@ export function hashString(s: string): number {
   return h >>> 0;
 }
 
+/** engine:simulation-primitives - generates a random unsigned 32-bit seed. */
 export function randomSeed(): number {
   return (Math.random() * 4294967296) >>> 0;
 }

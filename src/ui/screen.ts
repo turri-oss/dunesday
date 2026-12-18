@@ -1,5 +1,18 @@
-import { nextHat, randomHatColor, type Controls, type Game, type SkierView, type TickResult } from '../engine';
-import { BEST_SCORE_KEY, COLORS, CRASH_LINES, H, SLOPE_W } from './constants';
+/**
+ * Screen controller managing title/play phases, best score, hat customization, and world plug-ins.
+ * Functional specs: ui:screen-controller
+ */
+
+import {
+  H,
+  SLOPE_W,
+  nextHat,
+  randomHatColor,
+  type Controls,
+  type Game,
+  type SkierView,
+} from '../engine';
+import { BEST_SCORE_KEY, COLORS, CRASH_LINES } from './constants';
 import { Effects } from './effects';
 
 export type Phase = 'title' | 'play';
@@ -11,7 +24,6 @@ export interface PromptLine {
   size?: number;
 }
 
-/** Optional title and game-over text overrides. */
 export interface ScreenPrompts {
   subtitle?: PromptLine;
   startPrompt?: PromptLine;
@@ -19,25 +31,24 @@ export interface ScreenPrompts {
   gameOverPrompt?: PromptLine;
 }
 
-/** Depth-sorted item drawn on the slope (higher `y` draws later, on top). */
 export interface SceneItem {
   y: number;
   draw: () => void;
 }
 
-interface HitBox {
+export interface WorldHitBox {
   x: number;
   y: number;
   w: number;
   h: number;
 }
 
-interface WorldOptions {
+export interface WorldOptions {
   fieldWidth?: number;
   viewHeight?: number;
 }
 
-type WorldOutcome =
+export type WorldOutcome =
   | { type: 'score'; points: number }
   | { type: 'launch'; vz: number }
   | { type: 'crash' }
@@ -45,17 +56,17 @@ type WorldOutcome =
   | { type: 'burst'; x: number; y: number; color: string; count: number }
   | { type: 'say'; text: string; ticks: number };
 
-interface WorldElement {
+export interface WorldElement {
   reset?(): void;
   tickAmbient?(): void;
   step?(seed: number, cameraY: number): Array<{ x: number; y: number; color: string; count: number }> | void;
   interact?(ctx: {
-    playerBox: HitBox;
+    playerBox: WorldHitBox;
     z: number;
     speed: number;
     crashed: boolean;
     invulnerable: boolean;
-    peers: Array<{ id: string; box: HitBox; z: number; down: boolean }>;
+    peers: Array<{ id: string; box: WorldHitBox; z: number; down: boolean }>;
   }): WorldOutcome[];
   recordSkier?(id: string, x: number, y: number, grounded: boolean): void;
   tickPlay?(): void;
@@ -64,70 +75,76 @@ interface WorldElement {
   drawOverlay?(ctx: CanvasRenderingContext2D, viewX: number, viewWidth: number): void;
 }
 
-const worldModules = Object.values(
-  import.meta.glob<{ createWorldElement?: (options?: WorldOptions) => WorldElement }>(
-    './world/*/index.ts',
-    { eager: true },
-  ),
-);
-
-function loadBest(): number {
-  return Number(localStorage.getItem(BEST_SCORE_KEY) ?? 0) || 0;
+interface WorldModule {
+  createWorldElement?: (options?: WorldOptions) => WorldElement;
 }
 
-/**
- * Screen controller: manages the title vs. play phase, best score,
- * visual effects, hat selection, and every world module present under `./world/`.
- */
+const worldModules = import.meta.glob<WorldModule>('./world/*/index.ts', { eager: true });
+
+function loadBest(): number {
+  try {
+    return Number(localStorage.getItem(BEST_SCORE_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBest(score: number): void {
+  try {
+    localStorage.setItem(BEST_SCORE_KEY, String(score));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+// ui:screen-controller - title/play phases, best score, hat controls, and world orchestration
 export class Screen {
   phase: Phase = 'title';
-  best = loadBest();
+  best: number;
   readonly fx = new Effects();
-
+  readonly game: Game;
+  private readonly startRun: (game: Game) => boolean;
   private readonly world: WorldElement[];
   private readonly hiddenSkiers = new Set<string>();
 
-  constructor(
-    readonly game: Game,
-    private readonly startRun: (game: Game) => boolean = (g) => {
-      g.start();
-      return true;
-    },
-  ) {
-    const opts: WorldOptions = { fieldWidth: SLOPE_W, viewHeight: H };
-    this.world = worldModules
-      .map((m) => m.createWorldElement?.(opts) ?? null)
-      .filter((el): el is WorldElement => el !== null);
+  constructor(game: Game, startRun?: (game: Game) => boolean) {
+    this.game = game;
+    this.best = loadBest();
+    this.startRun =
+      startRun ??
+      ((g) => {
+        g.start();
+        return true;
+      });
+    this.world = Object.values(worldModules)
+      .filter((m): m is { createWorldElement: (o?: WorldOptions) => WorldElement } =>
+        typeof m.createWorldElement === 'function',
+      )
+      .map((m) => m.createWorldElement({ fieldWidth: SLOPE_W, viewHeight: H }));
 
     this.game.onRunStart = () => {
       this.fx.reset();
-      for (const el of this.world) el.reset?.();
+      for (const w of this.world) w.reset?.();
       this.hiddenSkiers.clear();
       this.phase = 'play';
     };
   }
 
-  /** Space, Enter or a tap: starts or retries a run when on the title or game-over screen. */
   action(): boolean {
-    if (this.phase !== 'title' && !this.game.run?.over) return false;
-    return this.startRun(this.game);
+    if (this.phase === 'title' || this.game.run?.over) {
+      return this.startRun(this.game);
+    }
+    return false;
   }
 
-  /** Resets the view back to the title screen. */
-  showTitle() {
+  showTitle(): void {
     this.phase = 'title';
   }
 
-  /** Generates and applies a new random colour for the player's Santa hat. */
-  randomizeHat() {
+  randomizeHat(): void {
     this.game.setProfile({ hat: randomHatColor() });
   }
 
-  /**
-   * Handles a tap or click at `(dx, y)` in game units (`dx` from horizontal
-   * screen centre, `y` from top). Tapping the skier or `[ RANDOM HAT ]` button
-   * on the title screen rolls a random hat colour; anywhere else starts.
-   */
   tap(dx: number, y: number): boolean {
     if (this.phase === 'title' && Math.abs(dx) <= 38 && y >= 90 && y <= 156) {
       this.randomizeHat();
@@ -136,130 +153,119 @@ export class Screen {
     return this.action();
   }
 
-  /** On the title screen, R rolls a random hat colour and Left/Right cycle presets. */
-  key(key: string) {
+  key(key: string): void {
     if (this.phase !== 'title') return;
     if (key === 'r' || key === 'R') {
       this.randomizeHat();
-      return;
+    } else if (key === 'ArrowLeft' || key === 'a') {
+      this.game.setProfile({ hat: nextHat(this.game.profile.hat, -1) });
+    } else if (key === 'ArrowRight' || key === 'd') {
+      this.game.setProfile({ hat: nextHat(this.game.profile.hat, 1) });
     }
-    const step = key === 'ArrowLeft' || key === 'a' ? -1 : key === 'ArrowRight' || key === 'd' ? 1 : 0;
-    if (!step) return;
-    const hat = nextHat(this.game.profile.hat, step);
-    this.game.setProfile({ hat });
   }
 
   isSkierHidden(skier: SkierView): boolean {
     return this.hiddenSkiers.has(skier.self ? 'self' : skier.id);
   }
 
-  drawGround(ctx: CanvasRenderingContext2D, cam: number) {
-    for (const el of this.world) el.drawGround?.(ctx, cam);
+  drawGround(ctx: CanvasRenderingContext2D, cam: number): void {
+    for (const w of this.world) w.drawGround?.(ctx, cam);
   }
 
-  drawOverlay(ctx: CanvasRenderingContext2D, viewX: number, viewWidth: number) {
-    for (const el of this.world) el.drawOverlay?.(ctx, viewX, viewWidth);
+  drawOverlay(ctx: CanvasRenderingContext2D, viewX: number, viewWidth: number): void {
+    for (const w of this.world) w.drawOverlay?.(ctx, viewX, viewWidth);
   }
 
   sceneItems(ctx: CanvasRenderingContext2D, cam: number): SceneItem[] {
     const items: SceneItem[] = [];
-    for (const el of this.world) {
-      if (el.drawables) items.push(...el.drawables(ctx, cam));
+    for (const w of this.world) {
+      const d = w.drawables?.(ctx, cam);
+      if (d) items.push(...d);
     }
     return items;
   }
 
-  frame(elapsedMs: number, controls: () => Controls) {
-    this.game.advance(elapsedMs, controls, (result) => this.onTick(result));
-  }
-
-  private onTick({ events, cameraDy }: TickResult) {
-    for (const el of this.world) el.tickAmbient?.();
+  frame(elapsedMs: number, controls: () => Controls): void {
+    for (const w of this.world) w.tickAmbient?.();
     if (this.phase !== 'play') return;
-    for (const e of events) {
-      if (e.type === 'over' && e.score > this.best) {
-        this.best = e.score;
-        localStorage.setItem(BEST_SCORE_KEY, String(this.best));
-      }
-    }
-    this.fx.handle(events);
 
-    const run = this.game.run;
-    if (run && !run.over) {
-      const cam = this.game.camera();
-      for (const el of this.world) {
-        const bursts = el.step?.(run.seed, cam);
-        if (bursts) {
-          for (const b of bursts) this.fx.burst(b.x, b.y, b.color, b.count);
+    this.game.advance(elapsedMs, controls, (result) => {
+      this.fx.handle(result.events);
+      for (const ev of result.events) {
+        if (ev.type === 'over' && ev.score > this.best) {
+          this.best = Math.floor(ev.score);
+          saveBest(this.best);
         }
       }
+      this.fx.tick(result.cameraDy);
 
-      const p = run.player;
-      const playerBox: HitBox = { x: p.x + 2, y: p.y + 10, w: 7, h: 8 };
-      const peers = this.game
-        .skiers()
-        .filter((s) => !s.self)
-        .map((s) => ({
-          id: s.id,
-          box: { x: s.x + 2, y: s.y + 10, w: 7, h: 8 },
-          z: s.z,
-          down: s.crashed || s.over,
-        }));
+      const run = this.game.run;
+      if (run && !run.over) {
+        const cam = this.game.camera();
+        const p = run.player;
+        const playerBox: WorldHitBox = { x: p.x + 2, y: p.y + 10, w: 7, h: 8 };
+        const peers = this.game
+          .skiers()
+          .filter((s) => !s.self)
+          .map((s) => ({
+            id: s.id,
+            box: { x: s.x + 2, y: s.y + 10, w: 7, h: 8 },
+            z: s.z,
+            down: s.crashed || s.over,
+          }));
 
-      for (const el of this.world) {
-        const outcomes = el.interact?.({
-          playerBox,
-          z: p.z,
-          speed: run.speed,
-          crashed: run.crashT > 0,
-          invulnerable: p.inv > 0,
-          peers,
-        });
-        if (!outcomes) continue;
-        for (const o of outcomes) {
-          switch (o.type) {
-            case 'score':
-              run.score += o.points;
-              break;
-            case 'launch':
-              p.vz = o.vz;
-              break;
-            case 'crash':
-              run.lives--;
-              run.crashT = 60;
-              p.vx = 0;
-              this.fx.burst(p.x + 5, p.y + 10, COLORS.cloak, 14);
-              this.fx.say(CRASH_LINES[Math.floor(Math.random() * CRASH_LINES.length)], 60);
-              break;
-            case 'devour':
-              this.hiddenSkiers.add(o.targetId);
-              if (o.targetId === 'self') {
-                run.lives = 0;
-                run.speed = 0;
-                run.crashT = 45;
+        for (const w of this.world) {
+          const bursts = w.step?.(run.seed, cam);
+          if (bursts) {
+            for (const b of bursts) this.fx.burst(b.x, b.y, b.color, b.count);
+          }
+
+          const outcomes = w.interact?.({
+            playerBox,
+            z: p.z,
+            speed: run.speed,
+            crashed: run.crashT > 0,
+            invulnerable: p.inv > 0,
+            peers,
+          });
+          if (outcomes) {
+            for (const o of outcomes) {
+              if (o.type === 'score') {
+                run.score += o.points;
+              } else if (o.type === 'launch') {
+                p.vz = o.vz;
+              } else if (o.type === 'crash') {
+                run.lives--;
+                run.crashT = 60;
                 p.vx = 0;
+                this.fx.burst(p.x + 5, p.y + 10, COLORS.cloak, 14);
+                const line = CRASH_LINES[Math.floor(Math.random() * CRASH_LINES.length)];
+                this.fx.say(line, 60);
+              } else if (o.type === 'devour') {
+                this.hiddenSkiers.add(o.targetId);
+                if (o.targetId === 'self') {
+                  run.lives = 0;
+                  run.speed = 0;
+                  run.crashT = 45;
+                  p.vx = 0;
+                }
+              } else if (o.type === 'burst') {
+                this.fx.burst(o.x, o.y, o.color, o.count);
+              } else if (o.type === 'say') {
+                this.fx.say(o.text, o.ticks);
               }
-              break;
-            case 'burst':
-              this.fx.burst(o.x, o.y, o.color, o.count);
-              break;
-            case 'say':
-              this.fx.say(o.text, o.ticks);
-              break;
+            }
           }
         }
       }
-    }
 
-    const skiers = this.game.skiers();
-    for (const el of this.world) {
-      if (el.recordSkier) {
-        for (const s of skiers) {
-          el.recordSkier(s.id, s.x, s.y, !s.crashed && !s.over && !this.isSkierHidden(s) && s.z === 0);
+      for (const s of this.game.skiers()) {
+        const grounded = !s.crashed && !s.over && !this.isSkierHidden(s) && s.z === 0;
+        for (const w of this.world) {
+          w.recordSkier?.(s.id, s.x, s.y, grounded);
         }
       }
-      el.tickPlay?.();
-    }
-    this.fx.tick(cameraDy);
+      for (const w of this.world) w.tickPlay?.();
+    });
   }
 }
